@@ -13,6 +13,7 @@ from pyinfra.operations import server
 
 from rpi.algorithms import HostKeyType
 from rpi.deploy.common import install_text, run_service
+from rpi.quoting import shell
 from rpi.settings import UserSettings
 from rpi.ssh_server import SSHD_CONFIGURATION_FILE, render_installed_configuration
 
@@ -44,7 +45,7 @@ def configure_ssh(user: UserSettings) -> None:
         if key_type in (supported or '').split() and not host.get_fact(File, path=path):
             server.shell(
                 name=f'Create the {key_type} host key',
-                commands=[f"ssh-keygen -q -t {key_type.generator_name} -N '' -f {path}"],
+                commands=[shell(t"ssh-keygen -q -t {key_type.generator_name} -N '' -f {path}")],
             )
 
     install_text(SSHD_CONFIGURATION_FILE, render_installed_configuration(user.name))

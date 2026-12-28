@@ -30,7 +30,7 @@ def configure_firewall(settings: HostSettings) -> None:
     # A mistake in the rules stops the run here, while the old rules still let the user in.
     run_after_change(
         'Check and load the rules',
-        f'rc-service {_SERVICE} checkconfig && rc-service {_SERVICE} reload',
+        t'rc-service {_SERVICE} checkconfig && rc-service {_SERVICE} reload',
         *(_RULES, _PORTS, _SCRIPT),
     )
 

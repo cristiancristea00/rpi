@@ -12,6 +12,7 @@ from pyinfra.operations import files, server
 
 from rpi.boot import kernel_options, merge_firmware_block, merge_kernel_options, render_firmware_settings
 from rpi.deploy.common import request_restart
+from rpi.quoting import shell
 from rpi.settings import Board, HostSettings
 
 
@@ -43,7 +44,7 @@ def configure_boot(settings: HostSettings) -> None:
 
 
 def _read_boot_file(name: str) -> str:
-    return host.get_fact(Command, f'cat /boot/{name}') or ''
+    return host.get_fact(Command, shell(t'cat /boot/{name}')) or ''
 
 
 def _install_boot_file(name: str, text: str) -> None:

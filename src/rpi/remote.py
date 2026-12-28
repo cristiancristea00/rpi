@@ -22,6 +22,7 @@ import sys
 from rpi.algorithms import HostKeyType, preferred_key_exchange, supported_host_key_types
 from rpi.errors import RpiError
 from rpi.log import wants_colour
+from rpi.quoting import shell
 
 
 __all__ = ['Connection', 'RemoteError', 'load_script', 'log_variables', 'render_ssh_configuration']
@@ -229,4 +230,4 @@ def _render_variables(variables: Mapping[str, str]) -> str:
             message = f'{name!r} is not a name for a shell variable'
             raise ValueError(message)
 
-    return ''.join(f'{name}={shlex.quote(value)}\n' for name, value in variables.items())
+    return ''.join(shell(t'{name}={value}\n') for name, value in variables.items())

@@ -10,6 +10,7 @@ from pyinfra.facts.files import Link
 from pyinfra.operations import server
 
 from rpi.deploy.common import install_file, run_service
+from rpi.quoting import shell
 from rpi.settings import HostSettings
 
 
@@ -42,4 +43,4 @@ def _replace_service(old: str, new: str, *, save_time: str) -> None:
 
     # Only for the next start. Stopping it now would also stop what needs a clock: syslog, and with it crond.
     if host.get_fact(Link, path=f'/etc/runlevels/boot/{old}'):
-        server.shell(name=f'Do not start {old} any more', commands=[f'rc-update del {old} boot'])
+        server.shell(name=f'Do not start {old} any more', commands=[shell(t'rc-update del {old} boot')])

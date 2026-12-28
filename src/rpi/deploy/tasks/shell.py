@@ -13,6 +13,7 @@ from pyinfra.operations import files, server
 
 from rpi.deploy.common import DOWNLOAD_ATTEMPTS, FILES, install_file
 from rpi.dotfiles import pack_dotfiles
+from rpi.quoting import shell
 from rpi.settings import DotfilesSettings, UserSettings
 
 
@@ -76,7 +77,7 @@ def configure_shell(user: UserSettings, dotfiles: DotfilesSettings | None) -> No
 def _install_dotfiles(user: UserSettings, dotfiles: DotfilesSettings) -> None:
     home: Final[PurePosixPath] = PurePosixPath('/home') / user.name
     installed: Final[str | None] = host.get_fact(
-        Command, f'cat {home}/.local/state/rpi/dotfiles-commit 2> /dev/null || true'
+        Command, shell(t'cat {home}/.local/state/rpi/dotfiles-commit 2> /dev/null || true')
     )
 
     for directory in sorted({(home / theme.path).parent for theme in _THEMES}):
@@ -118,7 +119,7 @@ def _install_dotfiles(user: UserSettings, dotfiles: DotfilesSettings) -> None:
     install_file('/usr/local/lib/rpi/install-dotfiles', mode='755')
     server.shell(
         name='Install the dotfiles and the plugins of Neovim',
-        commands=[f'/usr/local/lib/rpi/install-dotfiles {archive} {dotfiles.commit}'],
+        commands=[shell(t'/usr/local/lib/rpi/install-dotfiles {archive} {dotfiles.commit}')],
         _sudo_user=user.name,
         _env={'HOME': str(home)},
     )

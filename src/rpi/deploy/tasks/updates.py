@@ -10,6 +10,7 @@ from pyinfra.facts.files import File
 from pyinfra.operations import files, server
 
 from rpi.deploy.common import install_file, install_text
+from rpi.quoting import shell
 from rpi.settings import HostSettings
 
 
@@ -40,5 +41,7 @@ def configure_updates(settings: HostSettings) -> None:
     if not host.get_fact(File, path=_LAST_UPDATE):
         server.shell(
             name='Remember the time of the installation',
-            commands=[f'mkdir -p /var/lib/rpi && echo "$(date "+%Y.%m.%d %H:%M"): ok, no update yet" > {_LAST_UPDATE}'],
+            commands=[
+                shell(t'mkdir -p /var/lib/rpi && echo "$(date "+%Y.%m.%d %H:%M"): ok, no update yet" > {_LAST_UPDATE}')
+            ],
         )

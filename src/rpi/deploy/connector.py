@@ -12,7 +12,6 @@ from io import IOBase
 from pathlib import Path
 from typing import IO, Final, NamedTuple, TypedDict, Unpack, cast, final, override
 
-import shlex
 import shutil
 import tempfile
 
@@ -29,6 +28,7 @@ from pyinfra.connectors.util import CommandOutput, make_unix_command_for_host, r
 
 import gevent
 
+from rpi.quoting import shell
 from rpi.remote import Connection
 
 
@@ -173,7 +173,7 @@ class OpenSshConnector(BaseConnector):
         content: Final[bytes] = data.encode() if isinstance(data, str) else data
         # New files are private until pyinfra sets the mode that the operation asks for.
         exit_code, output = self._execute(
-            f'target={shlex.quote(remote_filename)}\nsize={len(content)}\n{_WRITE_FILE}',
+            shell(t'target={remote_filename}\nsize={len(content)}\n') + _WRITE_FILE,
             content,
             sudo_user=_file_user(arguments),
             print_output=print_output,
@@ -195,9 +195,7 @@ class OpenSshConnector(BaseConnector):
         print_input: bool = False,
         **arguments: Unpack[ConnectorArguments],
     ) -> bool:
-        command: Final[_RemoteCommand] = self._prepare(
-            f'cat {shlex.quote(remote_filename)}', b'', _file_user(arguments)
-        )
+        command: Final[_RemoteCommand] = self._prepare(shell(t'cat {remote_filename}'), b'', _file_user(arguments))
 
         with Popen(self._ssh(command.text), stdin=PIPE, stdout=PIPE, stderr=PIPE) as process:
             data, error = process.communicate(command.content)
@@ -254,7 +252,7 @@ class OpenSshConnector(BaseConnector):
         # `-k` makes sudo read the password every time, even if it remembers it, for the same reason. sudo reads no
         # further than the end of the line.
         return _RemoteCommand(
-            f"sudo -k -S -p '' -u {shlex.quote(sudo_user)} sh -c {shlex.quote(command)}",
+            shell(t"sudo -k -S -p '' -u {sudo_user} sh -c {command}"),
             self._sudo_password.encode() + b'\n' + content,
         )
 

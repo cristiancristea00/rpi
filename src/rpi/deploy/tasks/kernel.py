@@ -19,6 +19,6 @@ _MODULES: Final[str] = '/etc/modules-load.d/rpi.conf'
 def configure_kernel() -> None:
     """Harden the kernel and tune it for a small server."""
     install_file(_MODULES)
-    run_after_change('Load the modules', f"grep -v '^#' {_MODULES} | xargs -n 1 modprobe", _MODULES)
+    run_after_change('Load the modules', t"grep -v '^#' {_MODULES} | xargs -n 1 modprobe", _MODULES)
     install_file(_PARAMETERS)
-    run_after_change('Apply the parameters', f'sysctl -q -p {_PARAMETERS}', _PARAMETERS)
+    run_after_change('Apply the parameters', t'sysctl -q -p {_PARAMETERS}', _PARAMETERS)

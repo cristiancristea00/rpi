@@ -14,6 +14,7 @@ from pyinfra.operations import files, server
 
 from rpi.deploy.common import install_file, run_service
 from rpi.keychain import KeychainItem, has_secret, read_secret, tailscale_key
+from rpi.quoting import shell
 from rpi.settings import HostSettings
 
 
@@ -55,9 +56,11 @@ def join_tailscale(settings: HostSettings) -> None:
     server.shell(
         name='Join Tailscale',
         commands=[
-            f'umask 077; cat > {_KEY_FILE}; '
-            f'tailscale up --auth-key=file:{_KEY_FILE} --accept-dns=false --hostname={settings.name} --timeout=60s; '
-            f'status=$?; rm -f {_KEY_FILE}; exit $status'
+            shell(
+                t'umask 077; cat > {_KEY_FILE}; '
+                t'tailscale up --auth-key=file:{_KEY_FILE} --accept-dns=false --hostname={settings.name} '
+                t'--timeout=60s; status=$?; rm -f {_KEY_FILE}; exit $status'
+            )
         ],
         _stdin=read_secret(item),
     )

@@ -12,6 +12,7 @@ from pyinfra.operations import files, server
 
 from rpi.deploy.common import install_file, install_text, request_restart, run_after_change, run_service
 from rpi.network import WIRELESS, render_interfaces, render_wpa_supplicant, render_wpa_supplicant_service
+from rpi.quoting import shell
 from rpi.settings import HostSettings, SiteSettings, UserSettings, WifiSettings
 
 
@@ -53,8 +54,10 @@ def configure_network(
 def _enable_wifi(wifi: WifiSettings, user: UserSettings, *, passphrase: str) -> None:
     install_text('/etc/modprobe.d/cfg80211.conf', f'options cfg80211 ieee80211_regdom={wifi.country}\n')
 
-    if _WIFI_SERVICE not in (host.get_fact(Command, f'id -nG {user.name}') or '').split():
-        server.shell(name='Let the user see the state of the Wi-Fi', commands=[f'addgroup {user.name} {_WIFI_SERVICE}'])
+    if _WIFI_SERVICE not in (host.get_fact(Command, shell(t'id -nG {user.name}')) or '').split():
+        server.shell(
+            name='Let the user see the state of the Wi-Fi', commands=[shell(t'addgroup {user.name} {_WIFI_SERVICE}')]
+        )
 
     install_text(_WIFI_SERVICE_CONFIGURATION, render_wpa_supplicant_service(user=_WIFI_SERVICE))
     # Only for the account of the service, because the group has the user in it, whose programs need no passphrase.
@@ -65,7 +68,7 @@ def _enable_wifi(wifi: WifiSettings, user: UserSettings, *, passphrase: str) -> 
     run_after_change(
         'Ask the router for a wireless address',
         # It fails if the interface is up already, and then it needs no new address.
-        f'{{ ifup {WIRELESS} || true; }}',
+        t'{{ ifup {WIRELESS} || true; }}',
         *(_WIFI_SERVICE_CONFIGURATION, _WIFI_CONFIGURATION),
     )
 
@@ -73,6 +76,6 @@ def _enable_wifi(wifi: WifiSettings, user: UserSettings, *, passphrase: str) -> 
 def _disable_wifi() -> None:
     # The service goes on until the restart, because this run may depend on it.
     if host.get_fact(Link, path=f'/etc/runlevels/boot/{_WIFI_SERVICE}'):
-        server.shell(name='Do not start the Wi-Fi any more', commands=[f'rc-update del {_WIFI_SERVICE} boot'])
+        server.shell(name='Do not start the Wi-Fi any more', commands=[shell(t'rc-update del {_WIFI_SERVICE} boot')])
 
     files.file(name='Delete the wireless passphrase', path=_WIFI_CONFIGURATION, present=False)

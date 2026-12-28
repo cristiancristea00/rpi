@@ -13,6 +13,7 @@ import sys
 from rpi.errors import RpiError
 from rpi.installer import record_host_keys, user_connection
 from rpi.paths import SSH_CONFIGURATION_FILE
+from rpi.quoting import shell
 from rpi.remote import Connection, RemoteError, render_ssh_configuration
 from rpi.settings import HostSettings, Settings
 
@@ -79,5 +80,5 @@ def _finish(connection: Connection, host: HostSettings) -> None:
 
 
 def _report_restart(connection: Connection) -> None:
-    if connection.run(f'[ ! -e {RESTART_MARKER} ] || echo yes\n'):
+    if connection.run(shell(t'[ ! -e {RESTART_MARKER} ] || echo yes\n')):
         _LOGGER.warning('%s uses its new boot settings only after a restart: sudo reboot', connection.host_name)
