@@ -11,6 +11,7 @@ SSH. The Raspberry Pi needs only a shell.
 | `hosts.example.toml` | Template of `hosts.toml`                                |
 | `src/rpi/`           | The package; `cli.py` connects the other modules        |
 | `src/rpi/files/`     | Scripts and keys used as they are                       |
+| `src/rpi/deploy/`    | The pyinfra configuration: `tasks/` and their `files/`  |
 | `tests/unit/`        | Tests that need no other machine                        |
 | `tests/vm/`          | Tests that install Alpine in a virtual machine (QEMU)   |
 
@@ -34,6 +35,9 @@ uv run pytest tests/vm -n 6 --dist loadfile
 ## Conventions
 
 * Never pin a version of Alpine; use the latest stable release.
+* Put files on a Raspberry Pi into effect with `run_service`, `run_after_change`,
+  or `request_restart` from `deploy/common.py`, never with `did_change`, which
+  forgets what an interrupted run left undone.
 * Use the idioms of the Python version in `pyproject.toml`, full words as names,
   annotations everywhere, and `Final[<type>]` for what is not reassigned.
 * Log lines, in log files and scripts too, have the form

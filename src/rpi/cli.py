@@ -10,6 +10,7 @@ import argparse
 import logging
 import sys
 
+from rpi.apply import apply
 from rpi.errors import RpiError
 from rpi.image import fetch_image
 from rpi.installer import Target, install
@@ -94,6 +95,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     install_command.set_defaults(run=_run_install)
 
+    apply_command: Final[argparse.ArgumentParser] = commands.add_parser(
+        'apply', help='configure the installed Raspberry Pis; safe to repeat'
+    )
+    apply_command.add_argument('hosts', nargs='*', help='names from hosts.toml; all of them by default')
+    apply_command.add_argument('--dry-run', action='store_true', help='only show which files would change')
+    apply_command.set_defaults(run=_run_apply)
+
     return parser
 
 
@@ -168,6 +176,15 @@ def _run_install(options: argparse.Namespace) -> None:
         confirm=confirm,
         before_restart=before_restart,
     )
+
+
+def _run_apply(options: argparse.Namespace) -> None:
+    settings: Final[Settings] = load_settings(HOSTS_FILE)
+    apply(settings, _select_hosts(settings, options.hosts), dry_run=options.dry_run)
+
+
+def _select_hosts(settings: Settings, names: Sequence[str]) -> tuple[HostSettings, ...]:
+    return tuple(settings.host(name) for name in names) or settings.hosts
 
 
 def _required_secrets(settings: Settings) -> tuple[KeychainItem, ...]:

@@ -1,0 +1,51 @@
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The base system: time zone, consoles, file systems, and scheduled jobs."""
+
+from pyinfra.api import deploy
+from pyinfra.operations import files
+
+from rpi.deploy.common import install_file, install_text, request_restart, run_service
+from rpi.settings import SiteSettings
+
+
+__all__ = ['configure_system']
+
+
+@deploy('Base system')
+def configure_system(site: SiteSettings) -> None:
+    """Set up what belongs to no other task."""
+    files.link(
+        name='Set the time zone', path='/etc/localtime', target=f'/usr/share/zoneinfo/{site.time_zone}', force=True
+    )
+    # One login prompt is enough for a monitor in an emergency. The other five would only use memory.
+    files.replace(
+        name='Keep one console',
+        path='/etc/inittab',
+        text=r'^(tty[2-6]::respawn:.*)$',
+        replace=r'#\1',
+        extended_regex=True,
+    )
+    # Without this, every read of a file is followed by a write, which wears out SD cards.
+    files.replace(
+        name='Do not record when files are read',
+        path='/etc/fstab',
+        text=r'(\s/\s+ext4\s+)rw,relatime(\s)',
+        replace=r'\1rw,noatime\2',
+        extended_regex=True,
+    )
+    files.line(
+        name='Forget the drives a computer might have',
+        path='/etc/fstab',
+        line=r'^/dev/(cdrom|usbdisk)\s.*$',
+        present=False,
+        extended_regex=True,
+    )
+    request_restart('Use the new consoles and file systems', '/etc/inittab', '/etc/fstab')
+    install_text('/etc/motd', '')
+    files.directory(name='Create the directory for logs', path='/var/log/rpi', mode='755')
+    install_file('/usr/local/lib/rpi/log.sh')
+    install_file('/etc/periodic/weekly/fstrim', mode='755')
+
+    # Every program reads the time zone only once.
+    run_service('crond', '/etc/localtime')

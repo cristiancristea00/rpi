@@ -12,6 +12,9 @@ dependencies = ["pyinfra~=3.12.0"]
 [project.scripts]
 rpi = "rpi.cli:main"
 
+[project.entry-points."pyinfra.connectors"]
+openssh = "rpi.deploy.connector:OpenSshConnector"
+
 [dependency-groups]
 dev = [
     "pytest~=9.2",

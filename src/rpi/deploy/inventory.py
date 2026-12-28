@@ -1,0 +1,32 @@
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The inventory for pyinfra: the hosts of `hosts.toml`, with the secrets that their configuration needs."""
+
+from typing import Final
+
+from rpi.installer import user_connection
+from rpi.keychain import USER_PASSWORD, read_secret
+from rpi.log import configure_logging
+from rpi.paths import HOSTS_FILE
+from rpi.settings import HostSettings, Settings, load_settings
+
+
+# This file runs in pyinfra's process, where the command line has not set up the log.
+configure_logging()
+
+_SETTINGS: Final[Settings] = load_settings(HOSTS_FILE)
+
+
+def _host_data(host: HostSettings) -> dict[str, object]:
+    return {
+        'connection': user_connection(_SETTINGS, host),
+        'sudo_password': read_secret(USER_PASSWORD),
+        'settings': _SETTINGS,
+        'host_settings': host,
+    }
+
+
+# pyinfra takes every list in this file for a group of hosts.
+raspberry_pis: list[tuple[str, dict[str, object]]] = [
+    (f'@openssh/{host.name}', _host_data(host)) for host in _SETTINGS.hosts
+]

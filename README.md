@@ -40,9 +40,22 @@ Then, for each Raspberry Pi, here `pi5`:
 7. Start the Raspberry Pi from that drive and install:
    `uv run rpi install pi5`. This erases the drive named in `hosts.toml`, after
    asking.
+8. Configure: `uv run rpi apply pi5`, and restart the Raspberry Pi. Repeat this
+   after every change to `hosts.toml`; it changes only what is different. A new
+   user or host name needs a new installation.
 
 Back up `hosts.toml` and `state/`. Without the host keys in `state/`, nothing
 can connect to the Raspberry Pis any more.
+
+## SSH from the Mac
+
+`uv run rpi apply` writes `state/ssh_config`, which has the addresses, the host
+keys, and post-quantum algorithms, because macOS prefers classical ones. For
+`ssh pi5` and Rex, add this at the top of `~/.ssh/config`:
+
+```text
+Include ~/path/to/rpi/state/ssh_config
+```
 
 ## Development
 

@@ -1,0 +1,20 @@
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What pyinfra runs for every Raspberry Pi: all tasks, in the order in which they depend on each other."""
+
+from typing import Final
+
+from pyinfra import config, host
+
+from rpi.deploy.tasks.packages import configure_packages
+from rpi.deploy.tasks.system import configure_system
+from rpi.settings import HostSettings, Settings
+
+
+config.SUDO = True
+
+_SETTINGS: Final[Settings] = host.data.settings
+_HOST: Final[HostSettings] = host.data.host_settings
+
+configure_packages(_HOST)
+configure_system(_SETTINGS.site)
