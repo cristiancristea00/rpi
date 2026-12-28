@@ -1,0 +1,61 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Usage: install-dotfiles ARCHIVE COMMIT
+#
+# Replaces the dotfiles in the home directory of the user who runs this by the
+# ones in ARCHIVE, and installs the plugins of Neovim at the versions they name.
+
+set -eu -o pipefail
+
+log_name=dotfiles
+# shellcheck source=log.sh
+. /usr/local/lib/rpi/log.sh
+
+archive=$1
+commit=$2
+state=$HOME/.local/state/rpi
+
+mkdir -p "$state"
+cd "$HOME"
+
+# Files that the new commit does not have any more must not stay behind.
+if [ -e "$state/dotfiles-list" ]; then
+    xargs rm -f < "$state/dotfiles-list"
+fi
+
+tar -xf "$archive"
+tar -tf "$archive" > "$state/dotfiles-list"
+rm "$archive"
+
+# Without a terminal, Neovim installs the plugins that are missing without a
+# question. The second command moves the others to the versions in the lock
+# file, and the third waits for a library that one of them downloads.
+install_plugins() {
+    nvim --headless +qa < /dev/null &&
+        nvim --headless \
+            "+lua vim.pack.update(nil, { target = 'lockfile', force = true })" \
+            +qa < /dev/null &&
+        nvim --headless "+lua if not vim.wait(60000, function()
+            local found, fuzzy = pcall(require, 'blink.cmp.fuzzy')
+            return found and fuzzy.implementation_type == 'rust'
+        end, 100) then vim.cmd.cquit() end" +qa < /dev/null
+}
+
+attempt=1
+
+until install_plugins; do
+    if [ "$attempt" -eq 3 ]; then
+        log ERROR 'The plugins of Neovim could not be installed'
+        exit 1
+    fi
+
+    log WARNING 'Installing the plugins of Neovim failed and is tried again'
+    attempt=$((attempt + 1))
+    sleep 5
+done
+
+# Only now, so that a failed run is repeated the next time.
+echo "$commit" > "$state/dotfiles-commit"

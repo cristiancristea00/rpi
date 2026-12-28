@@ -1,0 +1,8 @@
+# Read after ~/.config/git/config, which signs every commit. The key for that
+# stays on the owner's Mac.
+[commit]
+    gpgSign = false
+
+[tag]
+    gpgSign = false
+    forceSignAnnotated = false
