@@ -1,0 +1,295 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Updates the images of every Compose project in /srv/compose that has
+# containers. A malicious image is usually withdrawn within days, so a new one
+# is used only when three runs in a row, one each night, have found it to be the
+# current one. With --now, it is used at once.
+#
+# A project whose containers fail with new images goes back to the images it had
+# before. That does not undo what a new version has already changed in its data.
+#
+# The exit code is 1 if something failed, and 3 if containers are still starting.
+
+set -u -o pipefail
+
+log_name=compose-update
+# shellcheck source=../lib/rpi/log.sh
+. /usr/local/lib/rpi/log.sh
+
+runs_to_wait=3
+# After so many runs without an update, a tag probably never stays the same long
+# enough.
+runs_to_report=14
+start_seconds=600
+pull_seconds=1800
+
+[ "${1:-}" != --now ] || runs_to_wait=1
+
+# One line for every image that waits or did not work: its name, the ID of the
+# newest version, in how many runs in a row it was the newest, how many runs have
+# passed since the last update, and the ID of a version that did not work. Runs
+# are counted instead of days, because the clock can be wrong.
+state=/var/lib/rpi/images
+# What every image name stood for before this run downloaded anything. If it still
+# exists at the start, the last run was interrupted.
+journal=/var/lib/rpi/images-before
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Without input, because it runs in loops that read lists from theirs.
+compose() {
+    docker compose --project-directory "$project" "$@" < /dev/null
+}
+
+# Prints a line for every container of the project: the ID and the name of its
+# image, its state, its health, its exit code, and how often Docker restarted it
+# after a crash. Containers of "compose run" are not a part of the project.
+containers() {
+    compose ps --all --quiet | xargs -r docker inspect --format \
+        '{{if ne (index .Config.Labels "com.docker.compose.oneoff") "True"
+        }}{{.Image}} {{.Config.Image}} {{.State.Status}} {{with .State.Health
+        }}{{.Status}}{{else}}-{{end}} {{.State.ExitCode}} {{.RestartCount
+        }}{{end}}' | sed '/^$/d'
+}
+
+# Prints the ID that an image name stands for at the moment.
+current_id() {
+    docker image inspect --format '{{.Id}}' "$1" 2> /dev/null
+}
+
+# The images that wait have a name of their own, so that they are not deleted.
+waiting_name() {
+    echo "rpi-waiting:$(echo "$1" | cksum | cut -d ' ' -f 1)"
+}
+
+# Usage: remember NAME NEWEST RUNS TOTAL BROKEN. Replaces the line of the image.
+remember() {
+    { awk -v name="$1" '$1 != name' "$state" && echo "$@"; } > "$state.new"
+    mv "$state.new" "$state"
+}
+
+# Usage: stop_waiting NAME BROKEN
+stop_waiting() {
+    docker rmi "$(waiting_name "$1")" > /dev/null 2>&1
+    remember "$1" - 0 0 "$2"
+}
+
+# Usage: consider NAME ID. Decides whether to use the version of the image that
+# was just downloaded, and otherwise gives the name back to the version ID.
+consider() {
+    local name=$1 old=$2 new newest runs total broken
+
+    new=$(current_id "$name") || return 0
+    # shellcheck disable=SC2046 # The four fields after the name.
+    set -- $(awk -v name="$name" '$1 == name { print $2, $3, $4, $5 }' "$state")
+    newest=${1:--} runs=${2:-0} total=${3:-0} broken=${4:--}
+
+    if [ "$new" = "$old" ]; then
+        # The newest version is the old one again, unless nobody could ask.
+        if [ "$newest" != - ] && ! grep -qxF "$name" "$work/unsure"; then
+            stop_waiting "$name" "$broken"
+        fi
+
+        return
+    fi
+
+    if [ "$new" = "$newest" ]; then runs=$((runs + 1)); else runs=1; fi
+
+    total=$((total + 1))
+
+    if [ "$runs_to_wait" -eq 1 ] ||
+        { [ "$runs" -ge "$runs_to_wait" ] && [ "$new" != "$broken" ]; }; then
+        log INFO "$name has a new version"
+        stop_waiting "$name" "$broken"
+        echo "$name" >> "$work/accepted"
+        return
+    fi
+
+    docker tag "$new" "$(waiting_name "$name")"
+    docker tag "$old" "$name"
+    remember "$name" "$new" "$runs" "$total" "$broken"
+
+    if [ "$new" = "$broken" ]; then
+        log WARNING "$name waits for a version after the one that did not work"
+    elif [ "$total" -ge "$runs_to_report" ]; then
+        log ERROR "$name changes too often to ever be used; run update-now"
+        failed=1
+    else
+        log INFO "$name has a new version, which waits (night $runs of $runs_to_wait)"
+    fi
+}
+
+# Prints "ready", "waiting", or "failed" for the containers of the project. A
+# container that has done its work and ended without an error is ready.
+condition() {
+    containers | awk '
+        $3 == "exited" && $5 != 0 { failed = 1 }
+        $3 == "dead" || $3 == "restarting" || $4 == "unhealthy" { failed = 1 }
+        $3 == "created" || $4 == "starting" { waiting = 1 }
+        END { print failed ? "failed" : waiting ? "waiting" : "ready" }
+    '
+}
+
+restarts() {
+    containers | awk '{ sum += $6 } END { print sum + 0 }'
+}
+
+# Starts the project. Returns 0 if its containers work, 1 if one fails, and 2 if
+# one is still starting in the end. They have to work twice in a row, because a
+# program that crashes needs a moment for it.
+start() {
+    local passed=0 ready=0 before
+
+    logged compose up --detach --remove-orphans --pull missing || return 1
+    before=$(restarts)
+
+    while [ "$passed" -lt "$start_seconds" ]; do
+        sleep 5
+        passed=$((passed + 5))
+        [ "$(restarts)" -le "$before" ] || return 1
+
+        case $(condition) in
+            ready)
+                ready=$((ready + 1))
+                [ "$ready" -lt 2 ] || return 0
+                ;;
+            waiting) ready=0 ;;
+            *) return 1 ;;
+        esac
+    done
+
+    return 2
+}
+
+# Usage: update NAME. Starts the project with the images chosen for it.
+update() {
+    local status=0 changed=no image name broken
+
+    while read -r image name; do
+        ! grep -qxF "$name" "$work/accepted" || changed=yes
+    done < "$work/project/$1"
+
+    start || status=$?
+
+    case $status-$changed in
+        0-no) log INFO "$1 is up to date" ;;
+        0-yes) log INFO "$1 runs with new images" ;;
+        2-*)
+            log WARNING "$1 is still starting"
+            slow=1
+            ;;
+        *-no)
+            log ERROR "$1 does not work"
+            failed=1
+            ;;
+        *)
+            log ERROR "$1 does not work with its new images and gets the old ones back"
+            failed=1
+
+            while read -r image name; do
+                # An image that the project names by its digest cannot have
+                # changed.
+                case $name in *@sha256:*) continue ;; esac
+
+                if grep -qxF "$name" "$work/accepted"; then
+                    broken=$(current_id "$name")
+                    docker tag "$broken" "$(waiting_name "$name")"
+                    remember "$name" "$broken" 0 0 "$broken"
+                    # Other projects get the old one from now on.
+                    sed -i "\\|^$name\$|d" "$work/accepted"
+                fi
+
+                docker tag "$image" "$name"
+            done < "$work/project/$1"
+
+            if start; then
+                log WARNING "$1 runs with its old images again"
+            else
+                log ERROR "$1 does not work with its old images either"
+            fi
+            ;;
+    esac
+}
+
+# Docker needs a moment after it was started.
+attempt=0
+
+until docker info > /dev/null 2>&1; do
+    if [ "$attempt" -eq 30 ]; then
+        log ERROR 'Docker does not answer'
+        exit 1
+    fi
+
+    attempt=$((attempt + 1))
+    sleep 5
+done
+
+failed=0
+slow=0
+mkdir -p "${state%/*}" "$work/project"
+touch "$state" "$work/accepted" "$work/unsure" "$work/projects"
+
+if [ -e "$journal" ]; then
+    log WARNING 'The last run was interrupted; its downloads wait again'
+
+    while read -r name id; do
+        docker tag "$id" "$name" || true
+    done < "$journal"
+fi
+
+# First the images of all projects, because several may use the same one.
+for file in /srv/compose/*/compose.yaml; do
+    [ -e "$file" ] || continue
+
+    project=${file%/*}
+    name=${project##*/}
+
+    if ! logged compose config --quiet; then
+        log ERROR "$name has a mistake in its compose.yaml and is left alone"
+        failed=1
+        continue
+    fi
+
+    # The image of every container, as "ID name".
+    containers | cut -d ' ' -f 1,2 | sort -u > "$work/project/$name"
+
+    if [ ! -s "$work/project/$name" ]; then
+        log INFO "$name was never started and is left alone"
+        continue
+    fi
+
+    echo "$project" >> "$work/projects"
+done
+
+while read -r project; do
+    cut -d ' ' -f 2 "$work/project/${project##*/}"
+done < "$work/projects" | grep -v '@sha256:' | sort -u |
+    while read -r name; do
+        ! id=$(current_id "$name") || echo "$name $id"
+    done > "$journal.new"
+
+sync
+mv "$journal.new" "$journal"
+
+while read -r project; do
+    if ! logged timeout "$pull_seconds" docker compose \
+        --project-directory "$project" pull --quiet --ignore-buildable < /dev/null; then
+        log ERROR "Not every image of ${project##*/} could be downloaded"
+        cut -d ' ' -f 2 "$work/project/${project##*/}" >> "$work/unsure"
+        failed=1
+    fi
+done < "$work/projects"
+
+while read -r name id; do consider "$name" "$id"; done < "$journal"
+rm "$journal"
+
+while read -r project; do update "${project##*/}"; done < "$work/projects"
+
+logged docker image prune --force
+
+if [ "$failed" -eq 1 ]; then exit 1; fi
+if [ "$slow" -eq 1 ]; then exit 3; fi

@@ -1,0 +1,112 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Updates the system and the containers, and restarts the Raspberry Pi if the
+# kernel changed. With --now, for use by hand, it never restarts.
+
+set -u
+
+log_name=nightly-update
+# shellcheck source=../lib/rpi/log.sh
+. /usr/local/lib/rpi/log.sh
+
+restart=yes
+[ "${1:-}" != --now ] || restart=no
+
+# By hand, everything goes to the terminal as well.
+if [ "$restart" = yes ]; then
+    exec >> /var/log/rpi/update.log 2>&1
+fi
+
+# Two runs at the same time would undo each other's work.
+exec 9> /run/rpi-update.lock
+
+if ! flock -n 9; then
+    log ERROR 'Another update is running'
+    exit 1
+fi
+
+# The modules of the running kernel are gone as soon as another one is installed.
+kernel_was_replaced() {
+    [ ! -d "/lib/modules/$(uname -r)" ]
+}
+
+# Whether the kernel that starts next has all its files. Without them, the
+# Raspberry Pi would not come back.
+new_kernel_is_complete() {
+    local directory flavour release
+
+    for directory in /usr/share/kernel/*; do
+        flavour=${directory##*/}
+        release=$(cat "$directory/kernel.release")
+
+        [ -s "/boot/vmlinuz-$flavour" ] || return 1
+        [ -d "/lib/modules/$release" ] || return 1
+        zcat "/boot/initramfs-$flavour" | cpio -t 2> /dev/null |
+            grep -q "lib/modules/$release\$" || return 1
+    done
+}
+
+result=ok
+upgraded=yes
+
+# The containers come first, because new ones may need a module.
+if kernel_was_replaced; then
+    log WARNING 'The containers wait for the restart with the new kernel'
+else
+    # Programs that these scripts start must not keep the lock, which is
+    # descriptor 9. One that goes on running, such as Docker, would stop every
+    # later update.
+    if [ "$restart" = yes ]; then
+        /usr/local/sbin/compose-update 9>&-
+    else
+        /usr/local/sbin/compose-update --now 9>&-
+    fi
+
+    case $? in
+        0) ;;
+        3)
+            result='containers still starting'
+            # A restart would interrupt them, perhaps while they convert their data.
+            restart=no
+            ;;
+        *) result='containers failed' ;;
+    esac
+fi
+
+/usr/local/sbin/system-update 9>&-
+
+case $? in
+    0) ;;
+    2)
+        result="$result, packages failed"
+        upgraded=no
+        ;;
+    *) result="$result, system failed" ;;
+esac
+
+if kernel_was_replaced &&
+    { [ "$upgraded" = no ] || ! new_kernel_is_complete; }; then
+    log ERROR 'The new kernel is not complete, so there is no restart'
+    result="$result, kernel not complete"
+    restart=never
+fi
+
+# The banner at login shows this line.
+mkdir -p /var/lib/rpi
+printf '%s: %s\n' "$(date '+%Y.%m.%d %H:%M')" "${result#ok, }" \
+    > /var/lib/rpi/last-update
+
+if kernel_was_replaced; then
+    case $restart in
+        yes)
+            log INFO 'Restarting for the new kernel'
+            reboot
+            ;;
+        no) log WARNING 'Restart the Raspberry Pi to use the new kernel' ;;
+    esac
+fi
+
+[ "$result" = ok ]

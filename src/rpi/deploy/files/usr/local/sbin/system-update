@@ -1,0 +1,155 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Upgrades the packages and restarts the services that still use old ones. The
+# exit code is 2 if the packages could not be upgraded, and 1 if something else
+# failed.
+
+set -eu -o pipefail
+
+log_name=system-update
+# shellcheck source=../lib/rpi/log.sh
+. /usr/local/lib/rpi/log.sh
+# shellcheck source=/dev/null
+. /etc/rpi/updates.conf
+
+# Every package that decides how the Raspberry Pi starts.
+boot_packages=$(apk list --installed --quiet 2> /dev/null |
+    grep -E '^(linux-(rpi|virt)|raspberrypi-bootloader(-[a-z]+)?|mkinitfs)$' |
+    tr '\n' ' ')
+
+# The programs of the services, and the services to restart for them. The
+# firewall and Docker's containers do not depend on a running program, and a new
+# Rex server would end the programs in its sessions, so it waits for a restart
+# of the whole system. crond is last, because it has started this script.
+services='/usr/sbin/sshd:sshd
+/usr/sbin/chronyd:chronyd
+/usr/sbin/tailscaled:tailscale
+/sbin/wpa_supplicant:wpa_supplicant
+/usr/bin/dockerd:docker
+/usr/bin/containerd:docker
+/sbin/syslogd:syslog
+/usr/sbin/crond:crond'
+
+is_kernel_night() {
+    local day
+
+    day=$(date +%-d)
+
+    case ${kernel_nights:?} in
+        even) [ $((day % 2)) -eq 0 ] ;;
+        odd) [ $((day % 2)) -eq 1 ] ;;
+    esac
+}
+
+# Whether a running program or a library it uses has been replaced on the drive.
+is_outdated() {
+    local pid
+
+    for pid in $(pidof "${1##*/}"); do
+        if grep -qE ' /(usr/)?(bin|sbin|lib)/.* \(deleted\)$' \
+            "/proc/$pid/maps" 2> /dev/null; then
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+# Whether a new kernel can be stored. Without the boot partition, it would go to
+# the wrong drive while its modules replace the ones of the old kernel, which
+# would then start without a firewall and without Wi-Fi.
+boot_is_ready() {
+    if ! awk '$2 ~ "^/boot" { print $2 }' /etc/fstab |
+        while read -r directory; do mountpoint -q "$directory" || exit 1; done; then
+        log ERROR 'The boot partition is not mounted; the kernel stays as it is'
+        return 1
+    fi
+
+    # The new files are written before the old ones are deleted.
+    if [ "$(df -Pk /boot | awk 'NR == 2 { print $4 }')" -lt 131072 ]; then
+        log ERROR 'The boot partition is full; the kernel stays as it is'
+        return 1
+    fi
+}
+
+# Whether Alpine's own repositories can be reached.
+alpine_is_available() {
+    local missing
+
+    missing=$(apk update 2>&1 |
+        grep '^WARNING: .*https://dl-cdn\.alpinelinux\.org/' || true)
+    [ -z "$missing" ]
+}
+
+# Usage: upgrade [ARGUMENT...]. A dropped connection is no reason to wait for
+# another night.
+upgrade() {
+    local attempt=1
+
+    while [ "$attempt" -le 3 ]; do
+        if logged apk upgrade --update-cache --available "$@"; then
+            return
+        fi
+
+        log WARNING "Upgrading the packages failed (attempt $attempt of 3)"
+        attempt=$((attempt + 1))
+        sleep 10
+    done
+
+    # apk upgrades nothing while one repository is out of reach. That of Rex must
+    # not hold back the security updates of Alpine. Without one of Alpine's own,
+    # only a part of the system would be upgraded.
+    if alpine_is_available; then
+        log ERROR 'Upgrading without the repositories that are out of reach'
+        failed=1
+
+        if logged apk upgrade --update-cache --available \
+            --force-missing-repositories "$@"; then
+            return
+        fi
+    fi
+
+    log ERROR 'The packages could not be upgraded'
+    exit 2
+}
+
+failed=0
+held=$boot_packages
+
+if is_kernel_night; then
+    if boot_is_ready; then held=; else failed=1; fi
+fi
+
+if [ -z "$held" ]; then
+    log INFO 'Upgrading all packages'
+    upgrade
+else
+    log INFO "Upgrading all packages but these: $held"
+    # shellcheck disable=SC2086 # A list of names.
+    upgrade --ignore $held
+fi
+
+restarted=
+
+for entry in $services; do
+    program=${entry%%:*}
+    service=${entry#*:}
+
+    case " $restarted " in *" $service "*) continue ;; esac
+
+    if is_outdated "$program"; then
+        log INFO "Restarting $service, which uses replaced files"
+
+        if ! logged rc-service "$service" restart; then
+            log ERROR "$service did not restart"
+            failed=1
+        fi
+
+        restarted="$restarted $service"
+    fi
+done
+
+exit "$failed"

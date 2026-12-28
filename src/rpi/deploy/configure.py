@@ -18,6 +18,7 @@ from rpi.deploy.tasks.ssh import configure_ssh
 from rpi.deploy.tasks.system import configure_system
 from rpi.deploy.tasks.tailscale import configure_tailscale, join_tailscale
 from rpi.deploy.tasks.time import configure_time
+from rpi.deploy.tasks.updates import configure_updates
 from rpi.keychain import WIFI_PASSPHRASE, read_secret
 from rpi.settings import HostSettings, Settings
 
@@ -45,4 +46,5 @@ configure_time(_HOST)
 configure_docker()
 configure_tailscale()
 configure_rex(_SETTINGS.user)
+configure_updates(_HOST)
 join_tailscale(_HOST)

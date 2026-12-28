@@ -1,0 +1,11 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Keeps one old copy of every log file above 5 MB. The files are emptied instead
+# of replaced, because the programs keep writing to the ones they have open.
+
+find /var/log -name '*.log' -size +5120k | while read -r file; do
+    cp -p "$file" "$file.1"
+    : > "$file"
+done
