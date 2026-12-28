@@ -4,7 +4,7 @@ Installs the latest [Alpine Linux](https://alpinelinux.org) on Raspberry Pi 4
 and 5 from a Mac and configures it over SSH: a small, hardened, headless Docker
 server, reachable only from the home network and Tailscale.
 
-> **Status:** under construction. This file covers only what already works.
+> **Status:** tested in a virtual machine, not yet on a real Raspberry Pi.
 
 ## Setup
 

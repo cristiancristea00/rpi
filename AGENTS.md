@@ -17,6 +17,8 @@ SSH. The Raspberry Pi needs only a shell.
 
 ## Checks
 
+GitHub Actions runs the same on every push.
+
 ```sh
 uv run ruff check && uv run ruff format --check && uv run ty check
 uv run pytest
@@ -35,6 +37,8 @@ uv run pytest tests/vm -n 6 --dist loadfile
 ## Conventions
 
 * Never pin a version of Alpine; use the latest stable release.
+* Name GitHub actions by their release tag. `gh actions-lock`
+  (`gh extension install github/gh-actions-lock`) records the commit of each.
 * Put files on a Raspberry Pi into effect with `run_service`, `run_after_change`,
   or `request_restart` from `deploy/common.py`, never with `did_change`, which
   forgets what an interrupted run left undone.

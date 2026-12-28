@@ -1,0 +1,179 @@
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+from pathlib import Path
+from typing import Final
+
+import re
+import subprocess
+
+import pytest
+
+from rpi.algorithms import supported_host_key_types
+from rpi.remote import RemoteError
+from tests.vm.conftest import SERVICES, Installation
+
+
+_LOG_LINE: Final[re.Pattern[str]] = re.compile(
+    r'\[\d{4}\.\d\d\.\d\d \d\d:\d\d:\d\d\.\d{3} EES?T\] \[(INFO|WARNING|ERROR)\] \[[a-z-]+\] .+'
+)
+
+
+def test_a_second_run_changes_nothing(configured: Installation) -> None:
+    output = configured.rpi('apply')
+
+    # pyinfra marks what it changed with a tick.
+    assert 'Grand total' in output
+    assert '✓' not in output, output
+
+
+def test_a_dry_run_shows_what_would_change(configured: Installation) -> None:
+    configured.root_shell('echo x > /etc/motd')
+
+    assert r'Write /etc/motd' in configured.rpi('apply', '--dry-run')
+    assert configured.shell('cat /etc/motd') == 'x\n'
+
+
+def test_a_run_repeats_what_an_earlier_one_did_not_finish(configured: Installation) -> None:
+    # The files are right, but the runs that wrote them ended before the services read them.
+    configured.root_shell("""
+        echo old | tee /var/lib/rpi/applied/crond /var/lib/rpi/applied/check-and-load-the-rules
+        rm /var/lib/rpi/applied/apply-the-parameters
+        nft insert rule inet host input tcp dport 23 accept
+        sysctl -w kernel.sysrq=1
+        kill -9 "$(pidof chronyd)"
+    """)
+    crond = configured.shell('pidof crond')
+    configured.rpi('apply')
+
+    assert configured.shell('pidof crond') != crond
+    assert configured.shell('pidof chronyd').strip()
+    assert '23' not in configured.root_shell('nft list chain inet host input')
+    assert configured.shell('cat /proc/sys/kernel/sysrq').strip() == '0'
+    assert '✓' not in configured.rpi('apply')
+
+
+def test_only_tailscale_is_missing(configured: Installation) -> None:
+    # The tests have no key for it.
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        configured.rpi('check')
+
+    problems = re.findall(r'\[check\] Not true: (.+)', error.value.stdout)
+
+    assert problems == ['Tailscale is connected', 'Tailscale knows it as a server']
+
+
+def test_the_memory_is_measured(configured: Installation) -> None:
+    assert re.search(r'^Available\s+\d+ of \d+ MB\n(.*\n)+.*dockerd$', configured.rpi('measure'), re.MULTILINE)
+
+
+def test_a_plain_ssh_uses_the_recorded_keys(configured: Installation) -> None:
+    configuration = Path(configured.environment['RPI_STATE_DIRECTORY']) / 'ssh_config'
+    result = subprocess.run(
+        ['ssh', '-v', '-F', str(configuration), 'vm', 'hostname'], capture_output=True, check=True, text=True
+    )
+
+    assert result.stdout == 'vm\n'
+    assert f'host key algorithm: {supported_host_key_types()[0]}' in result.stderr
+
+
+def test_every_service_runs(configured: Installation) -> None:
+    # The service manager believes a program that ends at once, so the processes are checked too.
+    for service in SERVICES:
+        configured.root_shell(f'rc-service {service} status')
+
+    for program in ('chronyd', 'crond', 'dockerd', 'rex', 'sshd', 'tailscaled'):
+        assert configured.shell(f'pidof {program}').strip()
+
+
+def test_tailscale_is_not_root(configured: Installation) -> None:
+    assert configured.shell('stat -c %U "/proc/$(pidof tailscaled)"').strip() == 'tailscale'
+
+
+def test_the_time_is_authenticated(configured: Installation) -> None:
+    configured.root_shell('chronyc waitsync 30 0 0 1')
+
+    assert re.search(r'^\S+\s+NTS\s+[1-9]', configured.root_shell('chronyc -N authdata'), re.MULTILINE)
+
+
+def test_the_kernel_is_hardened(configured: Installation) -> None:
+    values = configured.root_shell('sysctl -n kernel.io_uring_disabled kernel.kptr_restrict kernel.dmesg_restrict')
+
+    assert values.split() == ['2', '2', '1']
+
+    with pytest.raises(RemoteError):
+        configured.shell('dmesg')
+
+
+def test_half_of_the_memory_is_compressed_swap(configured: Installation) -> None:
+    memory, swap = (
+        int(value)
+        for value in configured.shell(
+            'awk \'$1 == "MemTotal:" || $1 == "SwapTotal:" { print $2 }\' /proc/meminfo'
+        ).split()
+    )
+
+    assert swap == pytest.approx(memory / 2, rel=0.02)
+
+
+def test_rex_clients_find_the_service(configured: Installation) -> None:
+    status = configured.shell('rex server status')
+    match = re.search(r'^pid: (\d+)$', status, re.MULTILINE)
+
+    assert match is not None
+    assert configured.shell(f'tr "\\0" " " < /proc/{match[1]}/cmdline').startswith('/usr/bin/rex server run')
+
+
+def test_changed_settings_take_effect_at_once(configured: Installation) -> None:
+    configured.root_shell("""
+        sed -i 's/dport 22 accept/dport { 22, 23 } accept/' /etc/rpi/firewall.nft
+        rc-service host-firewall reload
+        sed -i 's/^size0=.*/size0=100/' /etc/conf.d/zram-init
+        rc-service zram-init restart
+    """)
+    configured.rpi('apply')
+
+    assert '23' not in configured.root_shell('nft list chain inet host input')
+    assert int(configured.shell('awk \'$1 == "SwapTotal:" { print $2 }\' /proc/meminfo')) > 200_000
+
+
+def test_the_clock_service_can_change(configured: Installation) -> None:
+    configured.configure('board = "virtual"', 'board = "virtual"\nclock_battery = true')
+
+    assert configured.shell('ls /etc/runlevels/boot | grep clock').split() == ['hwclock']
+    # Stopping a clock service would stop these two with it.
+    assert configured.shell('pidof crond syslogd').strip()
+
+
+def test_the_firewall_does_not_touch_the_rules_of_others(configured: Installation) -> None:
+    configured.root_shell('rc-service host-firewall restart')
+    rules = configured.root_shell('nft list ruleset')
+
+    assert 'table inet host' in rules
+    assert 'chain DOCKER' in rules
+
+
+def test_scripts_write_the_common_log_format(configured: Installation) -> None:
+    configured.root_shell('nightly-update --now > /tmp/update.log 2>&1')
+    lines = configured.shell('cat /tmp/update.log').splitlines()
+
+    assert lines
+    assert all(_LOG_LINE.fullmatch(line) for line in lines), lines
+    assert configured.shell('cat /var/lib/rpi/last-update').endswith(': ok\n')
+
+
+def test_a_login_ends_up_in_fish_with_the_banner(configured: Installation) -> None:
+    screen = configured.terminal('dotfiles_work; abbr --list | string match dcupd; compose; exit\n')
+
+    # The banner, then the owner's configuration, then the shortcuts of this project.
+    for text in ('Alpine Linux', 'Containers', 'from the dotfiles', 'dcupd', 'Usage: compose'):
+        assert text in screen, screen
+
+
+def test_commands_over_ssh_do_not_run_in_fish(configured: Installation) -> None:
+    # fish would turn the two backslashes into one.
+    assert configured.shell(r"printf '%s\n' 'a\\b'") == 'a\\\\b\n'
+    assert configured.shell('echo "$0"').strip() == 'sh'
+
+
+def test_commits_are_not_signed(configured: Installation) -> None:
+    assert configured.shell('git config commit.gpgSign').strip() == 'false'
