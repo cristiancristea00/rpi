@@ -7,6 +7,7 @@ from typing import Final
 from pyinfra import config, host
 
 from rpi.deploy.tasks.boot import configure_boot
+from rpi.deploy.tasks.kernel import configure_kernel
 from rpi.deploy.tasks.packages import configure_packages
 from rpi.deploy.tasks.system import configure_system
 from rpi.settings import HostSettings, Settings
@@ -20,3 +21,4 @@ _HOST: Final[HostSettings] = host.data.host_settings
 configure_packages(_HOST)
 configure_system(_SETTINGS.site)
 configure_boot(_HOST)
+configure_kernel()
