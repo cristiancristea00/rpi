@@ -9,6 +9,9 @@ license-files = ["LICENSE"]
 authors = [{ name = "Cristian Cristea" }]
 dependencies = ["pyinfra~=3.12.0"]
 
+[project.scripts]
+rpi = "rpi.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest~=9.2",

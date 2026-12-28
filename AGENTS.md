@@ -8,7 +8,8 @@ SSH. The Raspberry Pi needs only a shell.
 
 | Path                 | Contents                                                |
 | -------------------- | ------------------------------------------------------- |
-| `src/rpi/`           | The package                                             |
+| `hosts.example.toml` | Template of `hosts.toml`                                |
+| `src/rpi/`           | The package; `cli.py` connects the other modules        |
 | `tests/unit/`        | Tests that need no other machine                        |
 
 ## Checks

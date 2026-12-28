@@ -6,6 +6,41 @@ server, reachable only from the home network and Tailscale.
 
 > **Status:** under construction. This file covers only what already works.
 
+## Setup
+
+You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/), and GnuPG
+(`brew install uv gnupg`).
+
+1. Clone this repository, copy `hosts.example.toml` to `hosts.toml`, and fill it
+   in.
+2. Let your devices reach the Raspberry Pis through Tailscale, but not the other
+   way round: replace the default rule in the
+   [access controls](https://console.tailscale.com/admin/acls/file) by these.
+
+   ```json
+   "tagOwners": {"tag:server": ["autogroup:admin"]},
+   "grants": [{"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]}],
+   ```
+
+3. Create a single-use
+   [auth key](https://console.tailscale.com/admin/settings/keys) with the tag
+   `tag:server` for each Raspberry Pi, and store all secrets in the macOS
+   Keychain: `uv run rpi secrets`.
+4. Download and verify Alpine: `uv run rpi image`.
+
+Then, for each Raspberry Pi, here `pi5`:
+
+5. Flash the file from `state/images/` with
+   [Raspberry Pi Imager](https://www.raspberrypi.com/software/) ("Use custom"),
+   to the drive the Raspberry Pi will run from, or to an SD card to install
+   from.
+6. Reconnect the drive and prepare it:
+   `uv run rpi prepare pi5 /Volumes/PIBOOT`. Add `--wifi` only if you have no
+   network cable.
+
+Back up `hosts.toml` and `state/`. Without the host keys in `state/`, nothing
+can connect to the Raspberry Pis any more.
+
 ## Development
 
 See [AGENTS.md](AGENTS.md).

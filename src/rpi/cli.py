@@ -1,0 +1,122 @@
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The command line: `uv run rpi <command>`."""
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Final
+
+import argparse
+import logging
+import sys
+
+from rpi.errors import RpiError
+from rpi.image import fetch_image
+from rpi.keychain import (
+    USER_PASSWORD,
+    WIFI_PASSPHRASE,
+    KeychainItem,
+    has_secret,
+    read_secret,
+    store_secret,
+    tailscale_key,
+)
+from rpi.log import configure_logging
+from rpi.medium import prepare_medium
+from rpi.paths import HOSTS_FILE, IMAGE_DIRECTORY
+from rpi.release import ImageKind, find_latest_release
+from rpi.settings import HostSettings, Settings, load_settings
+
+
+__all__ = ['main']
+
+_LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
+# What a shell returns for a program that Ctrl-C ended.
+_INTERRUPTED: Final[int] = 130
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    """Run the command given by `arguments`, or by the process's own, and return its exit code."""
+    configure_logging()
+    options: Final[argparse.Namespace] = _build_parser().parse_args(arguments)
+
+    try:
+        options.run(options)
+    except (RpiError, OSError) as error:
+        _LOGGER.error('%s', error)
+
+        return 1
+    except EOFError, KeyboardInterrupt:
+        # The terminal still shows the question or the ^C.
+        sys.stderr.write('\n')
+        _LOGGER.error('Stopped')
+
+        return _INTERRUPTED
+
+    return 0
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser: Final[argparse.ArgumentParser] = argparse.ArgumentParser(
+        prog='rpi', description='Install and configure Alpine Linux on Raspberry Pi 4 and 5.'
+    )
+    # argparse has no public name for the type.
+    commands: Final[argparse._SubParsersAction[argparse.ArgumentParser]] = parser.add_subparsers(
+        title='commands', required=True, metavar='<command>'
+    )
+
+    secrets: Final[argparse.ArgumentParser] = commands.add_parser(
+        'secrets', help='store the passwords and keys in the macOS Keychain'
+    )
+    secrets.add_argument('--replace', action='store_true', help='ask again for the ones already stored')
+    secrets.set_defaults(run=_run_secrets)
+
+    image: Final[argparse.ArgumentParser] = commands.add_parser(
+        'image', help='download and verify the latest Alpine image'
+    )
+    image.set_defaults(run=_run_image)
+
+    prepare: Final[argparse.ArgumentParser] = commands.add_parser(
+        'prepare', help='make a flashed image reachable over SSH'
+    )
+    prepare.add_argument('host', help='the name of the Raspberry Pi in hosts.toml')
+    prepare.add_argument('volume', type=Path, help='the mounted boot partition, such as /Volumes/PIBOOT')
+    prepare.add_argument('--wifi', action='store_true', help='let the installer use Wi-Fi as well as the cable')
+    prepare.set_defaults(run=_run_prepare)
+
+    return parser
+
+
+def _run_secrets(options: argparse.Namespace) -> None:
+    for item in _required_secrets(load_settings(HOSTS_FILE)):
+        if has_secret(item) and not options.replace:
+            _LOGGER.info('The Keychain already has %s', item.description)
+            continue
+
+        _LOGGER.info('Enter %s', item.description)
+        store_secret(item)
+
+
+def _run_image(_options: argparse.Namespace) -> None:
+    fetch_image(find_latest_release(ImageKind.RaspberryPi), IMAGE_DIRECTORY)
+
+
+def _run_prepare(options: argparse.Namespace) -> None:
+    settings: Final[Settings] = load_settings(HOSTS_FILE)
+    host: Final[HostSettings] = settings.host(options.host)
+
+    # The configuration would turn it off again, and with it the only connection.
+    if options.wifi and not host.wifi:
+        message = f'--wifi needs wifi = true for {host.name} in hosts.toml'
+        raise RpiError(message)
+
+    passphrase: Final[str | None] = read_secret(WIFI_PASSPHRASE) if options.wifi else None
+    latest_version: Final[str] = find_latest_release(ImageKind.RaspberryPi).version
+    prepare_medium(settings, host, options.volume, latest_version=latest_version, passphrase=passphrase)
+    _LOGGER.info('Eject the drive, connect it to %s with a network cable, and turn the Raspberry Pi on', host.name)
+
+
+def _required_secrets(settings: Settings) -> tuple[KeychainItem, ...]:
+    wifi: Final[tuple[KeychainItem, ...]] = () if settings.site.wifi is None else (WIFI_PASSPHRASE,)
+
+    return (USER_PASSWORD, *wifi, *(tailscale_key(host.name) for host in settings.hosts))
