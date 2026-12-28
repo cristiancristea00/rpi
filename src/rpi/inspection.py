@@ -1,0 +1,53 @@
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Looks at running Raspberry Pis without changing them."""
+
+from typing import Final, final
+
+import logging
+
+from rpi.boot import kernel_options
+from rpi.errors import RpiError
+from rpi.installer import user_connection
+from rpi.remote import Connection, RemoteError, load_script, log_variables
+from rpi.settings import HostSettings, Settings
+
+
+__all__ = ['CheckError', 'check', 'measure']
+
+_LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
+
+
+@final
+class CheckError(RpiError):
+    """A Raspberry Pi is not in the wanted state."""
+
+
+def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None:
+    """Check on the running system what the configuration should have achieved.
+
+    Raises:
+        CheckError: At least one check failed. The script has printed which.
+    """
+    connection: Final[Connection] = user_connection(settings, host)
+    _LOGGER.info('%s is connected with %s', host.name, connection.key_exchange())
+
+    try:
+        connection.run_as_root(
+            load_script('check.sh'),
+            {
+                **log_variables('check'),
+                'board': host.board,
+                'kernel_options': ' '.join(kernel_options(host.board)),
+                'uses_wifi': 'yes' if host.wifi else 'no',
+            },
+            sudo_password=sudo_password,
+        )
+    except RemoteError as error:
+        message: Final[str] = f'{host.name} is not in the wanted state'
+        raise CheckError(message) from error
+
+
+def measure(settings: Settings, host: HostSettings, *, sudo_password: str) -> str:
+    """Return a report of the memory that `host` uses."""
+    return user_connection(settings, host).run_as_root('mem', sudo_password=sudo_password)

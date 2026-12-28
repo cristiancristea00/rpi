@@ -1,0 +1,59 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Shows which program listens on which port, and which container ports are
+# published, with who can reach each of them through the firewall.
+
+set -eu
+
+[ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"
+
+container_ports=$(tr -c '0-9\n' ' ' < /etc/rpi/container-ports.nft)
+
+# Usage: reach PROTOCOL ADDRESS PORT, for programs of the host.
+reach() {
+    case $2 in
+        127.* | \[::1\] | *%lo) echo 'this machine' ;;
+        *)
+            case $1/$3 in
+                tcp/22) echo 'home, Tailscale' ;;
+                udp/41641) echo 'everyone (Tailscale itself)' ;;
+                *) echo 'nobody' ;;
+            esac
+            ;;
+    esac
+}
+
+printf '%-6s %-7s %-20s %s\n' PORT KIND PROGRAM 'CAN BE REACHED BY'
+
+{
+    ss -H -tulnp | while read -r protocol _ _ _ local _ users; do
+        address=${local%:*}
+        port=${local##*:}
+        program=$(echo "$users" | cut -d'"' -f2)
+        printf '%-6s %-7s %-20s %s\n' "$port" "$protocol" "${program:--}" \
+            "$(reach "$protocol" "$address" "$port")"
+    done
+
+    docker ps --format '{{.Names}} {{.Ports}}' 2> /dev/null |
+        while read -r name published; do
+            echo "$published" | tr ',' '\n' |
+                sed -n 's/^ *\(.*\):\([0-9]*\)->[0-9]*\/\([a-z]*\)$/\1 \2 \3/p' |
+                while read -r address port protocol; do
+                    who=nobody
+
+                    case $address in 127.* | \[::1\]) who='this machine' ;; esac
+
+                    if [ "$who" = nobody ]; then
+                        case " $container_ports " in
+                            *" $port "*) who='home, Tailscale' ;;
+                        esac
+                    fi
+
+                    printf '%-6s %-7s %-20s %s\n' "$port" "$protocol" \
+                        "container $name" "$who"
+                done
+        done
+} | sort -n -u

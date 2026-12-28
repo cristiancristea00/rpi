@@ -47,6 +47,39 @@ Then, for each Raspberry Pi, here `pi5`:
 Back up `hosts.toml` and `state/`. Without the host keys in `state/`, nothing
 can connect to the Raspberry Pis any more.
 
+## Use
+
+Put a Compose project into `/srv/compose/<name>/compose.yaml`, with `sudo`, and
+start it with `compose <name> up --detach`. Every container needs `restart:
+unless-stopped`, and every port that others may reach has to be in
+`container_ports`. Do not give networks a bridge name of their own, which the
+firewall would not know.
+
+Every night, the Raspberry Pi updates its packages and containers, and restarts
+if the kernel changed. A new image is used after it has been the current one for
+three nights, unless you ran `compose <name> pull` yourself. A project that does
+not work with it gets its old images back. `compose <name> down` takes a project
+out.
+
+| Where        | Command                       | Purpose                               |
+| ------------ | ----------------------------- | ------------------------------------- |
+| Mac          | `uv run rpi check`            | Check the running system              |
+| Mac          | `uv run rpi measure`          | Show the memory use per program       |
+| Raspberry Pi | `compose <project> <command>` | Docker Compose from any directory     |
+| Raspberry Pi | `svc <action> <service>`      | Manage services                       |
+| Raspberry Pi | `logs <name>`                 | Follow a log                          |
+| Raspberry Pi | `health`, `mem`, `ports`      | Hardware, memory, and reachable ports |
+| Raspberry Pi | `update-now`                  | Update without waiting for the night  |
+
+`abbr --list` shows the short forms, such as `dcupd` for
+`sudo docker compose up --detach`.
+
+If a Raspberry Pi does not start any more, connect its drive to the Mac. The
+boot partition holds `cmdline.txt` and `config.txt`. To start over, remove it in
+the [Tailscale console](https://console.tailscale.com/admin/machines), create a
+new key, run `uv run rpi secrets --replace`, and repeat the setup from step 5.
+If one is stolen, remove it there too, and change the Wi-Fi passphrase.
+
 ## SSH from the Mac
 
 `uv run rpi apply` writes `state/ssh_config`, which has the addresses, the host

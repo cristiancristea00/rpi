@@ -1,0 +1,53 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Shows how the hardware of the Raspberry Pi is doing.
+
+set -eu
+
+[ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"
+
+if ! vcgencmd version > /dev/null 2>&1; then
+    echo 'This works only on a Raspberry Pi.' >&2
+    exit 1
+fi
+
+# The value in the answer of the firmware, such as temp=48.3'C.
+firmware() {
+    vcgencmd "$@" | cut -d= -f2
+}
+
+printf 'Temperature  %s\n' "$(firmware measure_temp | sed "s/'/ °/")"
+printf 'Processor    %s MHz\n' "$(($(firmware measure_clock arm) / 1000000))"
+printf 'Core voltage %s\n' "$(firmware measure_volts core | sed 's/V/ V/')"
+
+for fan in /sys/class/hwmon/hwmon*/fan1_input; do
+    [ ! -r "$fan" ] || printf 'Fan          %s rpm\n' "$(cat "$fan")"
+done
+
+flags=$(($(firmware get_throttled)))
+problems=
+
+# Usage: explain BIT TEXT. The firmware sets a bit while a problem lasts, and
+# the one 16 places higher until the next restart.
+explain() {
+    if [ $((flags >> $1 & 1)) -eq 1 ]; then
+        problems="$problems  now: $2\n"
+    elif [ $((flags >> ($1 + 16) & 1)) -eq 1 ]; then
+        problems="$problems  since the start: $2\n"
+    fi
+}
+
+explain 0 'the voltage is too low; use a better power supply'
+explain 1 'the processor is slowed down to a lower frequency'
+explain 2 'the processor is throttled'
+explain 3 'the temperature is at its soft limit'
+
+if [ -z "$problems" ]; then
+    echo 'Problems     none'
+else
+    # shellcheck disable=SC2059 # The text contains line breaks.
+    printf "Problems\n$problems"
+fi

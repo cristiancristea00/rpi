@@ -47,5 +47,8 @@ def configure_system(site: SiteSettings) -> None:
     install_file('/usr/local/lib/rpi/log.sh')
     install_file('/etc/periodic/weekly/fstrim', mode='755')
 
+    for command in ('health', 'mem', 'ports'):
+        install_file(f'/usr/local/bin/{command}', mode='755')
+
     # Every program reads the time zone only once.
     run_service('crond', '/etc/localtime')

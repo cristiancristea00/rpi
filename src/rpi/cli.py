@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The command line: `uv run rpi <command>`."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Final
 
@@ -13,6 +13,7 @@ import sys
 from rpi.apply import apply
 from rpi.errors import RpiError
 from rpi.image import fetch_image
+from rpi.inspection import check, measure
 from rpi.installer import Target, install
 from rpi.keychain import (
     USER_PASSWORD,
@@ -102,6 +103,14 @@ def _build_parser() -> argparse.ArgumentParser:
     apply_command.add_argument('--dry-run', action='store_true', help='only show which files would change')
     apply_command.set_defaults(run=_run_apply)
 
+    for name, run, text in (
+        ('check', _run_check, 'check running Raspberry Pis without changing them'),
+        ('measure', _run_measure, 'show how much memory they use, and for what'),
+    ):
+        command = commands.add_parser(name, help=text)
+        command.add_argument('hosts', nargs='*', help='names from hosts.toml; all of them by default')
+        command.set_defaults(run=run)
+
     return parser
 
 
@@ -181,6 +190,41 @@ def _run_install(options: argparse.Namespace) -> None:
 def _run_apply(options: argparse.Namespace) -> None:
     settings: Final[Settings] = load_settings(HOSTS_FILE)
     apply(settings, _select_hosts(settings, options.hosts), dry_run=options.dry_run)
+
+
+def _run_check(options: argparse.Namespace) -> None:
+    settings: Final[Settings] = load_settings(HOSTS_FILE)
+    _run_for_each(
+        _select_hosts(settings, options.hosts),
+        lambda host: check(settings, host, sudo_password=read_secret(USER_PASSWORD)),
+    )
+
+
+def _run_measure(options: argparse.Namespace) -> None:
+    settings: Final[Settings] = load_settings(HOSTS_FILE)
+
+    def show(host: HostSettings) -> None:
+        report: Final[str] = measure(settings, host, sudo_password=read_secret(USER_PASSWORD))
+        # The report is what the user asked for, not a log line.
+        sys.stdout.write(f'{host.name}\n{report}\n')
+
+    _run_for_each(_select_hosts(settings, options.hosts), show)
+
+
+def _run_for_each(hosts: Sequence[HostSettings], action: Callable[[HostSettings], None]) -> None:
+    failed: Final[list[str]] = []
+
+    # One Raspberry Pi that is turned off must not hide the state of the others.
+    for host in hosts:
+        try:
+            action(host)
+        except RpiError as error:
+            _LOGGER.error('%s', error)
+            failed.append(host.name)
+
+    if failed:
+        message: Final[str] = f'failed for {", ".join(failed)}'
+        raise RpiError(message)
 
 
 def _select_hosts(settings: Settings, names: Sequence[str]) -> tuple[HostSettings, ...]:
