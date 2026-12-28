@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
 
+import types
+
 import pytest
 
 from rpi import cli
@@ -31,3 +33,10 @@ def test_one_failure_does_not_hide_the_other_hosts(settings: Settings, monkeypat
 
     assert cli.main(['check']) == 1
     assert checked == ['pi5', 'pi4']
+
+
+def test_every_lazy_name_exists() -> None:
+    # A misspelt one would fail only when a command uses it.
+    for name, value in dict(vars(cli)).items():
+        if isinstance(value, types.LazyImportType):
+            assert getattr(cli, name) is not None

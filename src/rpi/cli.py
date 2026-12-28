@@ -10,12 +10,16 @@ import argparse
 import logging
 import sys
 
-from rpi.apply import apply
 from rpi.errors import RpiError
-from rpi.image import fetch_image
-from rpi.inspection import check, measure
-from rpi.installer import Target, install
-from rpi.keychain import (
+from rpi.log import configure_logging
+from rpi.paths import HOSTS_FILE, IMAGE_DIRECTORY
+
+# A command needs only some of these, and loading all of them would nearly double the time until it starts.
+lazy from rpi.apply import apply
+lazy from rpi.image import fetch_image
+lazy from rpi.inspection import check, measure
+lazy from rpi.installer import Target, install
+lazy from rpi.keychain import (
     USER_PASSWORD,
     WIFI_PASSPHRASE,
     KeychainItem,
@@ -24,11 +28,9 @@ from rpi.keychain import (
     store_secret,
     tailscale_key,
 )
-from rpi.log import configure_logging
-from rpi.medium import prepare_medium
-from rpi.paths import HOSTS_FILE, IMAGE_DIRECTORY
-from rpi.release import ImageKind, find_latest_release
-from rpi.settings import Board, HostSettings, Settings, load_settings
+lazy from rpi.medium import prepare_medium
+lazy from rpi.release import ImageKind, find_latest_release
+lazy from rpi.settings import Board, HostSettings, Settings, load_settings
 
 
 __all__ = ['main']
