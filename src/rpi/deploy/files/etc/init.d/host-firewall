@@ -1,0 +1,42 @@
+#!/sbin/openrc-run
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox disable=SC2034 # OpenRC reads the variables.
+#
+# Alpine's own service, nftables, deletes the rules of Docker and Tailscale when
+# it stops. This one touches only the table in /etc/rpi/firewall.nft.
+
+description="Loads the firewall rules of this Raspberry Pi"
+description_checkconfig="Checks the rules without loading them"
+description_reload="Replaces the rules without a gap"
+
+rules=/etc/rpi/firewall.nft
+extra_commands="checkconfig"
+extra_started_commands="reload"
+
+depend() {
+    need localmount
+    after modules sysctl
+    before net
+    provide firewall
+}
+
+checkconfig() {
+    nft --check --file "$rules"
+}
+
+start() {
+    ebegin "Loading the firewall rules"
+    nft --file "$rules"
+    eend $?
+}
+
+stop() {
+    ebegin "Removing the firewall rules"
+    nft destroy table inet host
+    eend $?
+}
+
+reload() {
+    start
+}

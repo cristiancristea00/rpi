@@ -1,0 +1,71 @@
+#!/usr/sbin/nft -f
+#
+# Who may connect to this Raspberry Pi: the home network and Tailscale, to SSH
+# and to the container ports in container-ports.nft.
+#
+# Docker and Tailscale have tables of their own. A packet has to pass all of
+# them, so what is dropped here stays dropped. Never use "flush ruleset", which
+# would delete their rules.
+
+include "/etc/rpi/container-ports.nft"
+
+define home_ipv4 = { 10.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 }
+define home_ipv6 = { fc00::/7, fe80::/10 }
+# Where SSH may be reached from, which leaves out the networks of the containers,
+# whose addresses are private too.
+define outside = { "eth0", "wlan0", "tailscale0" }
+
+destroy table inet host
+
+table inet host {
+    # Returns if a packet comes from a trusted network, and drops it otherwise.
+    chain trusted_only {
+        iifname "tailscale0" return
+        ip saddr $home_ipv4 return
+        ip6 saddr $home_ipv6 return
+        drop
+    }
+
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        iifname "lo" accept
+        ct state established,related accept
+        ct state invalid drop
+
+        # IPv6 does not work without ICMP, and IPv4 works badly without it.
+        meta l4proto { icmp, ipv6-icmp } accept
+        # Answers of the router to requests for an address.
+        udp sport 67 udp dport 68 accept
+        ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+        # Direct connections of Tailscale, which checks who sends them. Without
+        # this, it falls back to slower relays.
+        udp dport 41641 accept
+
+        iifname $outside tcp dport 22 jump trusted_only
+        iifname $outside tcp dport 22 accept
+    }
+
+    # Published container ports are forwarded, so the chain above never sees
+    # them. This one runs before Docker's.
+    chain forward {
+        type filter hook forward priority filter - 1; policy accept;
+
+        ct state established,related accept
+        # The other devices in Tailscale trust this one, but not its containers.
+        oifname "tailscale0" drop
+        # Containers may start connections. Everything else is from outside, also
+        # from interfaces that this file does not know, such as a USB adapter.
+        iifname "docker0" accept
+        iifname "br-*" accept
+        jump from_outside
+    }
+
+    chain from_outside {
+        # Docker has already replaced the port by the one inside the container,
+        # so the original one has to be compared.
+        meta l4proto { tcp, udp } ct status dnat ct original proto-dst $container_ports jump trusted_only
+        meta l4proto { tcp, udp } ct status dnat ct original proto-dst $container_ports accept
+        drop
+    }
+}

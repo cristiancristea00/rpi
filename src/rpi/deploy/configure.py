@@ -7,6 +7,7 @@ from typing import Final
 from pyinfra import config, host
 
 from rpi.deploy.tasks.boot import configure_boot
+from rpi.deploy.tasks.firewall import configure_firewall
 from rpi.deploy.tasks.kernel import configure_kernel
 from rpi.deploy.tasks.memory import configure_memory
 from rpi.deploy.tasks.packages import configure_packages
@@ -24,3 +25,5 @@ configure_system(_SETTINGS.site)
 configure_boot(_HOST)
 configure_kernel()
 configure_memory()
+# Before Docker and Tailscale, so that nothing they open is ever reachable without it.
+configure_firewall(_HOST)
