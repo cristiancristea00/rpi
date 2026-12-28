@@ -10,8 +10,10 @@ from rpi.deploy.tasks.boot import configure_boot
 from rpi.deploy.tasks.firewall import configure_firewall
 from rpi.deploy.tasks.kernel import configure_kernel
 from rpi.deploy.tasks.memory import configure_memory
+from rpi.deploy.tasks.network import configure_network
 from rpi.deploy.tasks.packages import configure_packages
 from rpi.deploy.tasks.system import configure_system
+from rpi.keychain import WIFI_PASSPHRASE, read_secret
 from rpi.settings import HostSettings, Settings
 
 
@@ -27,3 +29,9 @@ configure_kernel()
 configure_memory()
 # Before Docker and Tailscale, so that nothing they open is ever reachable without it.
 configure_firewall(_HOST)
+configure_network(
+    _HOST,
+    _SETTINGS.site,
+    _SETTINGS.user,
+    wifi_passphrase=read_secret(WIFI_PASSPHRASE) if _HOST.wifi else None,
+)
