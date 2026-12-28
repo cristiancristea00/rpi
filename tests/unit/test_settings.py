@@ -10,6 +10,11 @@ import pytest
 from rpi.settings import Board, KernelNights, Settings, SettingsError, load_settings, parse_settings
 
 
+# The length of this type leaves four bits of the last character unused.
+_P384_KEY: Final[str] = (
+    'ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBN2+D8ij7Ldy9LKl8jn8peANBC0GRCbjcbMSbqAFin'
+    'I2Di4Un7BdtOFEBMnREoyb1dxkcoOawr/6Ra9wm3xdvREaAuTm4k6ml7tA02/oYgJ1aPXJ7GTGts4LrOORco68vA=='
+)
 _KEY: Final[str] = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFB9lb3W+FyecjxSl0y7KpUOEQLLWdxvMFaK84nGTdOm alice@mac'
 _VALID: Final[str] = f"""\
 [user]
@@ -95,6 +100,10 @@ def test_a_missing_file_says_what_to_copy(tmp_path: Path) -> None:
         load_settings(tmp_path / 'hosts.toml')
 
 
+def test_a_key_may_be_of_any_type() -> None:
+    assert parse_settings(_VALID.replace(_KEY, _P384_KEY)).user.authorized_keys == (_P384_KEY,)
+
+
 @pytest.mark.parametrize(
     'key',
     [
@@ -104,6 +113,8 @@ def test_a_missing_file_says_what_to_copy(tmp_path: Path) -> None:
         'ssh-rsa A',
         # A key of another type.
         'ssh-rsa AAAAC3NzaC1lZDI1NTE5AAAAIFB9lb3W+FyecjxSl0y7KpUOEQLLWdxvMFaK84nGTdOm',
+        # One of the unused bits is set.
+        _P384_KEY.replace('A==', 'B=='),
     ],
 )
 def test_a_damaged_key_cannot_lock_the_user_out(key: str) -> None:

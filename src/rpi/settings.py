@@ -450,7 +450,8 @@ def _is_public_key(text: str) -> bool:
         return False
 
     try:
-        remaining = base64.b64decode(match['key'], validate=True)
+        # Canonical, because OpenSSH refuses a key in which the unused bits of the last character are set.
+        remaining = base64.b64decode(match['key'], canonical=True, validate=True)
     except binascii.Error:
         return False
 
