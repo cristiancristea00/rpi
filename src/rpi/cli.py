@@ -12,6 +12,7 @@ import sys
 
 from rpi.errors import RpiError
 from rpi.image import fetch_image
+from rpi.installer import Target, install
 from rpi.keychain import (
     USER_PASSWORD,
     WIFI_PASSPHRASE,
@@ -25,7 +26,7 @@ from rpi.log import configure_logging
 from rpi.medium import prepare_medium
 from rpi.paths import HOSTS_FILE, IMAGE_DIRECTORY
 from rpi.release import ImageKind, find_latest_release
-from rpi.settings import HostSettings, Settings, load_settings
+from rpi.settings import Board, HostSettings, Settings, load_settings
 
 
 __all__ = ['main']
@@ -84,6 +85,15 @@ def _build_parser() -> argparse.ArgumentParser:
     prepare.add_argument('--wifi', action='store_true', help='let the installer use Wi-Fi as well as the cable')
     prepare.set_defaults(run=_run_prepare)
 
+    install_command: Final[argparse.ArgumentParser] = commands.add_parser(
+        'install', help='install Alpine onto the drive of a Raspberry Pi that was started from a prepared image'
+    )
+    install_command.add_argument('host', help='the name of the Raspberry Pi in hosts.toml')
+    install_command.add_argument(
+        '--erase', metavar='DRIVE', help='erase this drive without asking, which must be the one in hosts.toml'
+    )
+    install_command.set_defaults(run=_run_install)
+
     return parser
 
 
@@ -114,6 +124,50 @@ def _run_prepare(options: argparse.Namespace) -> None:
     latest_version: Final[str] = find_latest_release(ImageKind.RaspberryPi).version
     prepare_medium(settings, host, options.volume, latest_version=latest_version, passphrase=passphrase)
     _LOGGER.info('Eject the drive, connect it to %s with a network cable, and turn the Raspberry Pi on', host.name)
+
+
+def _run_install(options: argparse.Namespace) -> None:
+    settings: Final[Settings] = load_settings(HOSTS_FILE)
+    host: Final[HostSettings] = settings.host(options.host)
+
+    def confirm(target: Target) -> None:
+        _LOGGER.info('%s is a %s', target.host_name, target.board_model or 'virtual machine')
+        _LOGGER.warning(
+            'Everything on %s will be erased: %s, serial number %s, %.0f GB%s',
+            target.disk,
+            target.disk_model or 'unknown model',
+            target.disk_serial or 'unknown',
+            target.disk_bytes / 10**9,
+            ', the drive it was started from' if target.is_medium else '',
+        )
+
+        if target.judgement.explanation:
+            _LOGGER.warning('%s may not start from it: %s', target.host_name, target.judgement.explanation)
+
+        answer: Final[str] = options.erase or input(f'Type {target.disk} to erase it: ')
+
+        if answer != target.disk:
+            message: Final[str] = f'{answer!r} is not {target.disk}; nothing was changed'
+            raise RpiError(message)
+
+    def before_restart(target: Target) -> None:
+        # The firmware prefers an SD card, so the Raspberry Pi would start the installer again. The virtual machine
+        # prefers its installed drive.
+        if target.is_medium or host.board is Board.Virtual:
+            return
+
+        input(
+            f'Remove the drive that {target.host_name} was started from ({target.medium}), and erase it later, because '
+            'it may hold the wireless passphrase. Then press Enter: '
+        )
+
+    install(
+        settings,
+        host,
+        user_password=read_secret(USER_PASSWORD),
+        confirm=confirm,
+        before_restart=before_restart,
+    )
 
 
 def _required_secrets(settings: Settings) -> tuple[KeychainItem, ...]:

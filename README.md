@@ -37,6 +37,9 @@ Then, for each Raspberry Pi, here `pi5`:
 6. Reconnect the drive and prepare it:
    `uv run rpi prepare pi5 /Volumes/PIBOOT`. Add `--wifi` only if you have no
    network cable.
+7. Start the Raspberry Pi from that drive and install:
+   `uv run rpi install pi5`. This erases the drive named in `hosts.toml`, after
+   asking.
 
 Back up `hosts.toml` and `state/`. Without the host keys in `state/`, nothing
 can connect to the Raspberry Pis any more.

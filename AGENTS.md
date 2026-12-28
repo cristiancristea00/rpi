@@ -10,13 +10,25 @@ SSH. The Raspberry Pi needs only a shell.
 | -------------------- | ------------------------------------------------------- |
 | `hosts.example.toml` | Template of `hosts.toml`                                |
 | `src/rpi/`           | The package; `cli.py` connects the other modules        |
+| `src/rpi/files/`     | Scripts and keys used as they are                       |
 | `tests/unit/`        | Tests that need no other machine                        |
+| `tests/vm/`          | Tests that install Alpine in a virtual machine (QEMU)   |
 
 ## Checks
 
 ```sh
 uv run ruff check && uv run ruff format --check && uv run ty check
 uv run pytest
+git ls-files | xargs grep -lE '^#!(/bin/sh|/sbin/openrc-run)' |
+    xargs uv run --group shell sh -c 'shellcheck "$@" && shfmt --diff "$@"' sh
+git ls-files '*.fish' | xargs -n 1 fish --no-execute
+# After a change to the packages:
+uv audit --locked --preview-features audit-command
+# After a change to .github:
+gh actions-lock && uv run --group shell --group workflows actionlint &&
+    uv run --group workflows zizmor .github
+# After a change to what runs on a Raspberry Pi; takes about three minutes:
+uv run pytest tests/vm -n 6 --dist loadfile
 ```
 
 ## Conventions
@@ -25,7 +37,7 @@ uv run pytest
 * Use the idioms of the Python version in `pyproject.toml`, full words as names,
   annotations everywhere, and `Final[<type>]` for what is not reassigned.
 * Log lines, in log files and scripts too, have the form
-  `[time] [LEVEL] [name] message`.
+  `[time] [LEVEL] [name] message`: `log.py` in Python, `files/log.sh` in shell.
 * Write British English, state why instead of what, and write "Raspberry Pi" in
   full.
 * Keep Markdown files as short as possible.

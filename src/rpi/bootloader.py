@@ -1,0 +1,239 @@
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Judges whether the bootloader of a Raspberry Pi can start from a drive.
+
+The bootloader is in a chip on the board and has settings of its own. Linux sees drives that it cannot start from, so an
+installation could end with a Raspberry Pi that stays silent.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Final, final
+
+import enum
+import re
+
+from rpi.settings import Board
+
+
+__all__ = ['Bootloader', 'Judgement', 'Verdict', 'judge_drive']
+
+# The digits of BOOT_ORDER, which the bootloader tries from the right to the left.
+_SD_CARD: Final[str] = '1'
+_USB: Final[str] = '4'
+_NVME: Final[str] = '6'
+# Whatever follows these is never tried: stop, and start again from the right.
+_LAST: Final[re.Pattern[str]] = re.compile(r'[ef]', re.IGNORECASE)
+
+# What a Raspberry Pi 4 tries without the setting. Nothing says it for a Raspberry Pi 5.
+_DEFAULT_ORDER_PI4: Final[str] = '14'
+
+# From the release notes in https://github.com/raspberrypi/rpi-eeprom.
+_FIRST_WITH_NVME: Final[date] = date(2023, 11, 20)
+_FIRST_WITH_LARGE_NVME_SECTORS: Final[date] = date(2025, 10, 8)
+
+_USUAL_SECTOR_BYTES: Final[int] = 512
+_CURRENT_FOR_USB: Final[int] = 5000
+
+_SECTION: Final[re.Pattern[str]] = re.compile(r'\[(?P<name>.*)\]')
+_SETTING: Final[re.Pattern[str]] = re.compile(r'^\s*(?P<name>\w+)\s*=\s*(?P<value>\S+)')
+
+_IMAGER: Final[str] = (
+    'write an SD card in Raspberry Pi Imager with Misc utility images > Bootloader for this board > {image}, start the '
+    'Raspberry Pi from it until the green light blinks quickly, and try again'
+)
+_IMAGE_NAMES: Final[Mapping[Board, str]] = {Board.Pi4: 'USB Boot', Board.Pi5: 'NVMe/USB Boot'}
+
+
+@final
+class Verdict(enum.Enum):
+    """Whether the Raspberry Pi can start from the drive, from the best answer to the worst."""
+
+    Fine = enum.auto()
+    Unknown = enum.auto()
+    Impossible = enum.auto()
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Judgement:
+    """A verdict, and what the user has to know about it."""
+
+    verdict: Final[Verdict]
+    explanation: Final[str] = ''
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Bootloader:
+    """What a Raspberry Pi reports about its bootloader. Everything it does not report is None or empty."""
+
+    built: Final[date | None]
+    configuration: Final[str]
+    # Whether a Raspberry Pi 4 knows USB drives.
+    has_usb_support: Final[bool | None]
+    supply_milliamperes: Final[int | None]
+
+    @classmethod
+    def from_facts(cls, facts: Mapping[str, str]) -> Bootloader:
+        """Return the bootloader described by the output of `describe.sh`."""
+        built: Final[str] = facts['bootloader_built']
+        capabilities: Final[str] = facts['bootloader_capabilities']
+        current: Final[str] = facts['supply_milliamperes']
+
+        return cls(
+            built=datetime.fromtimestamp(int(built), tz=UTC).date() if built else None,
+            # One line in the output, so that it fits among the other facts.
+            configuration=facts['bootloader_configuration'].replace('|', '\n'),
+            has_usb_support=bool(int(capabilities) & 1) if capabilities else None,
+            supply_milliamperes=int(current) if current else None,
+        )
+
+    def setting(self, name: str) -> str | None:
+        """Return the value of a setting, or None if it is not set or depends on a condition."""
+        values: Final[dict[str, str]] = {}
+        # Sections such as [gpio4=1] are for special cases. Only what comes before them or in [all] always holds.
+        section = 'all'
+
+        for line in self.configuration.splitlines():
+            if (header := _SECTION.fullmatch(line.strip())) is not None:
+                section = header['name']
+            elif section == 'all' and (setting := _SETTING.match(line)) is not None:
+                values[setting['name']] = setting['value']
+
+        return values.get(name)
+
+
+def judge_drive(
+    disk: str, *, board: Board, bootloader: Bootloader, sector_bytes: int, started_from_it: bool
+) -> Judgement:
+    """Return whether `board` can start from `disk`.
+
+    Args:
+        disk: The device, such as `/dev/nvme0n1`.
+        board: The board it is connected to.
+        bootloader: What the board reports about its bootloader.
+        sector_bytes: The size of the logical sectors of the drive.
+        started_from_it: Whether the running system was started from this drive.
+    """
+    fine: Final[Judgement] = Judgement(verdict=Verdict.Fine)
+
+    if board is Board.Virtual:
+        return fine
+
+    digit: Final[str] = _digit_of(disk)
+    # Looked at even if the system was started from the drive, because after a warm restart, the bootloader starts from
+    # USB with a weak supply too.
+    supply: Final[Judgement | None] = _judge_supply(bootloader) if digit == _USB and board is Board.Pi5 else None
+
+    if started_from_it:
+        return supply or fine
+
+    problems: Final[Sequence[Judgement | None]] = (
+        supply,
+        _judge_age(digit, board=board, bootloader=bootloader, sector_bytes=sector_bytes),
+        _judge_order(digit, board=board, bootloader=bootloader),
+    )
+
+    # What cannot be known must not hide what is known to be impossible.
+    return max(
+        (problem for problem in problems if problem is not None),
+        key=lambda problem: problem.verdict.value,
+        default=fine,
+    )
+
+
+def _judge_supply(bootloader: Bootloader) -> Judgement | None:
+    if bootloader.setting('PSU_MAX_CURRENT') == str(_CURRENT_FOR_USB):
+        return None
+
+    if bootloader.supply_milliamperes is None:
+        return Judgement(verdict=Verdict.Unknown, explanation='it starts from USB only with a power supply of 5 A')
+
+    if bootloader.supply_milliamperes < _CURRENT_FOR_USB:
+        return Judgement(
+            verdict=Verdict.Impossible,
+            explanation=(
+                f'its power supply gives {bootloader.supply_milliamperes} mA, and a Raspberry Pi 5 starts from USB '
+                'only with 5 A; use the 27 W supply'
+            ),
+        )
+
+    return None
+
+
+def _judge_age(digit: str, *, board: Board, bootloader: Bootloader, sector_bytes: int) -> Judgement | None:
+    problem: str | None = None
+    large_sectors: Final[bool] = sector_bytes != _USUAL_SECTOR_BYTES
+
+    if digit == _USB and large_sectors:
+        # No version can do this, so the steps for a new one would not help.
+        return Judgement(
+            verdict=Verdict.Impossible,
+            explanation=f'on USB, it needs a drive with sectors of 512 bytes, not {sector_bytes}',
+        )
+
+    if digit == _USB and board is Board.Pi4 and bootloader.has_usb_support is False:
+        problem = 'USB'
+    elif digit == _NVME and bootloader.built is not None:
+        if bootloader.built < _FIRST_WITH_NVME:
+            problem = 'NVMe'
+        elif large_sectors and bootloader.built < _FIRST_WITH_LARGE_NVME_SECTORS:
+            problem = f'sectors of {sector_bytes} bytes'
+
+    if problem is None:
+        return None
+
+    return Judgement(
+        verdict=Verdict.Impossible,
+        explanation=f'the bootloader is too old for {problem}; {_imager_steps(digit, board)}',
+    )
+
+
+def _judge_order(digit: str, *, board: Board, bootloader: Bootloader) -> Judgement | None:
+    order: Final[str | None] = _boot_order(board, bootloader)
+
+    if order is None:
+        return Judgement(verdict=Verdict.Unknown, explanation='the settings of the bootloader could not be read')
+
+    if digit not in order:
+        return Judgement(
+            verdict=Verdict.Impossible,
+            explanation=f'the bootloader never tries this kind of drive; {_imager_steps(digit, board)}',
+        )
+
+    if digit == _NVME and bootloader.setting('PCIE_PROBE') != '1':
+        return Judgement(
+            verdict=Verdict.Unknown,
+            explanation=(
+                'it starts from NVMe only if the adapter is a HAT+, or with PCIE_PROBE=1 in the settings of the '
+                'bootloader, which "sudo rpi-eeprom-config --edit" changes in Raspberry Pi OS'
+            ),
+        )
+
+    return None
+
+
+def _boot_order(board: Board, bootloader: Bootloader) -> str | None:
+    value: Final[str | None] = bootloader.setting('BOOT_ORDER')
+
+    if value is not None:
+        # From the right to the first digit that ends the search.
+        return _LAST.split(value.removeprefix('0x')[::-1], maxsplit=1)[0]
+
+    # The default holds only if the settings could be read and do not have it in a section for a special case.
+    is_default: Final[bool] = bool(bootloader.configuration) and 'BOOT_ORDER' not in bootloader.configuration
+
+    return _DEFAULT_ORDER_PI4 if is_default and board is Board.Pi4 else None
+
+
+def _imager_steps(digit: str, board: Board) -> str:
+    return _IMAGER.format(image='SD Card Boot' if digit == _SD_CARD else _IMAGE_NAMES[board])
+
+
+def _digit_of(disk: str) -> str:
+    if disk.startswith('/dev/nvme'):
+        return _NVME
+
+    return _SD_CARD if disk.startswith('/dev/mmcblk') else _USB
