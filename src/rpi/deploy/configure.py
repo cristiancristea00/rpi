@@ -13,6 +13,7 @@ from rpi.deploy.tasks.kernel import configure_kernel
 from rpi.deploy.tasks.memory import configure_memory
 from rpi.deploy.tasks.network import configure_network
 from rpi.deploy.tasks.packages import configure_packages
+from rpi.deploy.tasks.rex import configure_rex
 from rpi.deploy.tasks.ssh import configure_ssh
 from rpi.deploy.tasks.system import configure_system
 from rpi.deploy.tasks.tailscale import configure_tailscale, join_tailscale
@@ -43,4 +44,5 @@ configure_ssh(_SETTINGS.user)
 configure_time(_HOST)
 configure_docker()
 configure_tailscale()
+configure_rex(_SETTINGS.user)
 join_tailscale(_HOST)

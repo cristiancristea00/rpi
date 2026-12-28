@@ -1,0 +1,38 @@
+#!/sbin/openrc-run
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox disable=SC2034 # OpenRC reads the variables.
+#
+# Runs a Rex server as the user named in /etc/conf.d/rex-personal. The service
+# that comes with the package, rex, runs as an account of its own instead.
+#
+# XDG_RUNTIME_DIR stays unset, as it is in SSH sessions. Rex derives the path of
+# its socket from it, so with another value a client that connects over SSH
+# would not find this server and would start a second one.
+
+name="Rex server"
+description="Runs a Rex server as the user"
+
+home=$(getent passwd "${rex_user:?}" | cut -d: -f6)
+
+supervisor=supervise-daemon
+command=/usr/bin/rex
+command_args="server run --log-level warn --log-max-size 10MiB"
+command_user="$rex_user:$rex_user"
+directory=$home
+umask=077
+respawn_delay=5
+# A server that stops saves its sessions first, which can take eight seconds.
+retry="TERM/15/KILL/5"
+output_log=/var/log/rpi/rex.log
+error_log=/var/log/rpi/rex.log
+supervise_daemon_args="--env HOME=$home"
+
+depend() {
+    need localmount
+    after firewall net
+}
+
+start_pre() {
+    checkpath --file --owner "$command_user" --mode 0640 "$output_log"
+}
