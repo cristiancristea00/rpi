@@ -12,6 +12,7 @@ from rpi.deploy.tasks.kernel import configure_kernel
 from rpi.deploy.tasks.memory import configure_memory
 from rpi.deploy.tasks.network import configure_network
 from rpi.deploy.tasks.packages import configure_packages
+from rpi.deploy.tasks.ssh import configure_ssh
 from rpi.deploy.tasks.system import configure_system
 from rpi.keychain import WIFI_PASSPHRASE, read_secret
 from rpi.settings import HostSettings, Settings
@@ -35,3 +36,4 @@ configure_network(
     _SETTINGS.user,
     wifi_passphrase=read_secret(WIFI_PASSPHRASE) if _HOST.wifi else None,
 )
+configure_ssh(_SETTINGS.user)
