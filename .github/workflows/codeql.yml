@@ -37,6 +37,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      # CodeQL 2.27.7 crashes on a template string, and leaves out the whole file without an alert. An f-string has the
+      # same length and the same values in it, so it gets those. Remove this once the log says that it scans every file.
+      - name: Turn template strings into f-strings
+        if: matrix.language == 'python'
+        run: git ls-files -z '*.py' | xargs -0 sed -i -E "s/(^|[[:space:]([{])t(['\"])/\1f\2/g"
       - uses: github/codeql-action/init@v4.39.7
         with:
           languages: ${{ matrix.language }}
