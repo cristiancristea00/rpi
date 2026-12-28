@@ -1,0 +1,48 @@
+# The lints of the files under .github, when one of them or a linter changes, and
+# every week, because an action can turn out to be dangerous later.
+name: Workflows
+
+on:
+  push:
+    branches: ["**"]
+    paths: [".github/**", uv.lock]
+  pull_request:
+    paths: [".github/**", uv.lock]
+  schedule:
+    - cron: "53 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    # A pull request from this repository was tested by the push of its commit,
+    # so only those from forks run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          # The newest version whose checksum this release of the action knows.
+          version: latest-known
+          require-checksums: true
+          enable-cache: false
+      - run: uv sync --locked --group shell --group workflows
+      # It also gives every `run` script to shellcheck, which uv has installed.
+      - run: uv run --no-sync actionlint -color
+      - run: uv run --no-sync zizmor --format=github .github
+        env:
+          # For the audits that ask GitHub about the actions.
+          GH_TOKEN: ${{ github.token }}
+      # Every action is in actions.lock, at the commit that its tag names.
+      - uses: github/gh-actions-lock@verify/v0.5.1

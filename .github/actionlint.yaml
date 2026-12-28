@@ -1,0 +1,6 @@
+# The labels of GitHub's own runners that actionlint 1.7.12 does not know; they
+# go with the release that lists them.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm

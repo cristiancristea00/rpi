@@ -1,0 +1,10 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # The workflows name these by their release tags, and
+        # workflows/actions.lock holds the commit that the runner checks each
+        # tag against. Actions of anyone else would need a commit hash.
+        actions/*: ref-pin
+        astral-sh/setup-uv: ref-pin
+        github/*: ref-pin

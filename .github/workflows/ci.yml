@@ -1,0 +1,87 @@
+# The fast checks, on every push. The other workflows: virtual-machine.yml tests
+# a whole installation, codeql.yml and audit.yml look for vulnerabilities, and
+# workflows.yml lints these files.
+name: CI
+
+on:
+  push:
+    # Every branch. A tag names a commit that was already tested.
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push cancels the run of the older one, but not one started by hand.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Only what uv.lock holds may run code while it is installed.
+  UV_NO_BUILD: "1"
+
+defaults:
+  run:
+    # Named, bash also reports an error at the start of a pipeline.
+    shell: bash
+
+jobs:
+  lint:
+    name: Lint
+    # A pull request from this repository was tested by the push of its commit,
+    # so only those from forks run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    # Not on arm64, for which shellcheck-py would have to be built.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          # The newest version whose checksum this release of the action knows.
+          version: latest-known
+          require-checksums: true
+          enable-cache: false
+      - run: uv sync --locked --group shell
+      - run: uv run --no-sync ruff check --output-format=github
+      - run: uv run --no-sync ruff format --check
+      - run: uv run --no-sync ty check --output-format=github
+      - name: Check the shell scripts
+        run: |
+          git ls-files | xargs grep -lE '^#!(/bin/sh|/sbin/openrc-run)' > "$RUNNER_TEMP/scripts"
+          xargs uv run --no-sync shellcheck < "$RUNNER_TEMP/scripts"
+          xargs uv run --no-sync shfmt --diff < "$RUNNER_TEMP/scripts"
+      - name: Install fish
+        # Ubuntu's package servers sometimes stop answering in the middle.
+        run: |
+          install() {
+              sudo timeout 60 apt-get update --quiet && sudo timeout 60 apt-get install --quiet --yes fish
+          }
+
+          install || install || install
+      - name: Check the fish files
+        run: |
+          # One by one: fish takes further files for arguments of the first.
+          git ls-files '*.fish' | xargs -n 1 fish --no-execute
+
+  test:
+    name: Unit tests
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          # The newest version whose checksum this release of the action knows.
+          version: latest-known
+          require-checksums: true
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run pytest

@@ -1,0 +1,69 @@
+# Installs Alpine in virtual machines with the project's own commands and tests
+# the result. Weekly as well, because the project always installs the latest
+# Alpine, and a new release can break it without a commit.
+name: Virtual machine
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Only what uv.lock holds may run code while it is installed.
+  UV_NO_BUILD: "1"
+
+jobs:
+  test:
+    name: Test
+    # A pull request from this repository was tested by the push of its commit,
+    # so only those from forks run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        # One virtual machine each, from the file tests/vm/test_<suite>.py.
+        suite: [installation, configuration, network, containers, images, updates]
+    # An arm64 runner, because the virtual machine is one too.
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          # The newest version whose checksum this release of the action knows.
+          version: latest-known
+          require-checksums: true
+          enable-cache: false
+      - run: uv sync --locked
+      - name: Install QEMU
+        # Ubuntu's package servers sometimes stop answering in the middle.
+        run: |
+          install() {
+              sudo timeout 120 apt-get update --quiet &&
+                  sudo timeout 180 apt-get install --quiet --yes qemu-efi-aarch64 qemu-system-arm qemu-utils
+          }
+
+          install || install || install
+      # GitHub's arm64 runners have no hardware acceleration yet, so the tests
+      # run in slow emulation. Where there is some, the user may not use it by
+      # default.
+      - name: Allow hardware acceleration
+        run: |
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; else echo 'There is none'; fi
+      - run: uv run pytest "tests/vm/test_$SUITE.py"
+        env:
+          SUITE: ${{ matrix.suite }}
