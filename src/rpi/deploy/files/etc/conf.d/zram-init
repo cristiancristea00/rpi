@@ -1,0 +1,11 @@
+# One compressed swap device, half as large as the memory. zstd saves the most
+# memory. The package's default would add a second device for /tmp.
+load_on_start=yes
+unload_on_stop=yes
+num_devices=1
+
+type0=swap
+flag0=100
+size0=$(awk '$1 == "MemTotal:" { print int($2 / 2048) }' /proc/meminfo)
+algo0=zstd
+labl0=zram
