@@ -1,0 +1,75 @@
+# Copy this file to hosts.toml and fill it in. Git ignores hosts.toml, because
+# the repository is public. Passwords and keys do not belong here: the command
+# "uv run rpi secrets" stores them in the macOS Keychain.
+
+[user]
+# The account created on every Raspberry Pi, and the name shown for it.
+name = "alice"
+full_name = "Alice Example"
+
+# The public keys that may log in, one line of an *.pub file each. The strongest
+# type is ssh-mldsa44-ed25519, which "ssh-keygen -t mldsa44-ed25519" creates,
+# and from OpenSSH 10.7 on ssh-mldsa87-p384. Add the key of a second device, so
+# that you can still log in if this Mac is lost.
+authorized_keys = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFB9lb3W+FyecjxSl0y7KpUOEQLLWdxvMFaK84nGTdOm alice@mac",
+]
+
+# The private key to log in with. Without it, ssh chooses as it always does,
+# from your agent and the usual files in ~/.ssh.
+# identity_file = "~/.ssh/id_ed25519"
+
+[site]
+time_zone = "Europe/Bucharest"
+
+# Leave this table out if no Raspberry Pi uses Wi-Fi. The country decides which
+# channels are legal.
+[site.wifi]
+ssid = "Example"
+country = "RO"
+
+# WPA3 without the fallback to WPA2, with which a fake access point could guess
+# the passphrase. Turn it on once "rpi check" shows SAE for every Raspberry Pi.
+wpa3_only = false
+
+# Shell settings to copy to the Raspberry Pis: a Git repository on this Mac with
+# the directories bat, fish, git, and nvim, each with a .config inside, and the
+# full hash of the commit to use.
+# [dotfiles]
+# path = "~/personal/dotfiles"
+# commit = "0000000000000000000000000000000000000000"
+
+# One table per Raspberry Pi. Its name becomes the host name.
+[hosts.pi5]
+# How the Mac reaches it. Reserve the address in your router, so that it stays the
+# same. Once Tailscale runs, its name there, such as "pi5", works from everywhere.
+address = "192.168.1.50"
+
+# "pi4" or "pi5".
+board = "pi5"
+
+# The drive to install to, and to erase: /dev/mmcblk0 for an SD card, /dev/sda
+# for a USB drive, or /dev/nvme0n1 for an NVMe drive.
+disk = "/dev/nvme0n1"
+
+# The published container ports that the home network and Tailscale may reach.
+container_ports = [80, 443]
+
+# Kernels are upgraded on nights with an even or an odd date. Give the Raspberry
+# Pis different ones, so that a bad kernel cannot reach both in one night.
+kernel_nights = "even"
+
+# Whether this Raspberry Pi joins the network in site.wifi.
+wifi = true
+
+# Whether Raspberry Pi's own battery is connected to the clock of a Raspberry Pi
+# 5. This also charges it, so leave it off for a battery that is not rechargeable.
+clock_battery = false
+
+[hosts.pi4]
+address = "192.168.1.40"
+board = "pi4"
+disk = "/dev/sda"
+container_ports = []
+kernel_nights = "odd"
+wifi = false

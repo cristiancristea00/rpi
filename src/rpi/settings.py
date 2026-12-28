@@ -1,0 +1,474 @@
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Reads and validates `hosts.toml`, the description of the user, the network, and the Raspberry Pis.
+
+Every mistake is reported by the full name of its key, because a wrong value would otherwise surface only on a Raspberry
+Pi that is already half configured.
+"""
+
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final, TypeIs, final
+
+import base64
+import binascii
+import enum
+import re
+import tomllib
+import zoneinfo
+
+from rpi.errors import RpiError
+
+
+__all__ = [
+    'Board',
+    'DotfilesSettings',
+    'HostSettings',
+    'KernelNights',
+    'Settings',
+    'SettingsError',
+    'SiteSettings',
+    'UserSettings',
+    'WifiSettings',
+    'load_settings',
+    'parse_settings',
+]
+
+
+@final
+class SettingsError(RpiError):
+    """`hosts.toml` is missing, is not valid TOML, or holds a value that cannot work."""
+
+
+@final
+class Board(enum.StrEnum):
+    """The hardware a host runs on."""
+
+    Pi4 = 'pi4'
+    Pi5 = 'pi5'
+    Virtual = 'virtual'  # The QEMU machine of the tests.
+
+
+@final
+class KernelNights(enum.StrEnum):
+    """The nights on which a host may upgrade its kernel, by the parity of the day of the month."""
+
+    Even = 'even'
+    Odd = 'odd'
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UserSettings:
+    """The account that owns the Raspberry Pis."""
+
+    name: Final[str]
+    full_name: Final[str]
+    authorized_keys: Final[tuple[str, ...]]
+    identity_file: Final[Path | None]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WifiSettings:
+    """The wireless network. Its passphrase is in the Keychain."""
+
+    ssid: Final[str]
+    country: Final[str]
+    wpa3_only: Final[bool]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SiteSettings:
+    """What all hosts share because they are in one place."""
+
+    time_zone: Final[str]
+    wifi: Final[WifiSettings | None]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DotfilesSettings:
+    """The checkout and the commit from which the shell configuration is copied."""
+
+    path: Final[Path]
+    commit: Final[str]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class HostSettings:
+    """One Raspberry Pi."""
+
+    name: Final[str]
+    address: Final[str]
+    port: Final[int]
+    board: Final[Board]
+    disk: Final[str]
+    container_ports: Final[tuple[int, ...]]
+    kernel_nights: Final[KernelNights]
+    clock_battery: Final[bool]
+    wifi: Final[bool]
+
+    @property
+    def boots_from_nvme(self) -> bool:
+        """Whether the system disk is behind the PCIe connector, which the firmware leaves off by default."""
+        return self.disk.startswith('/dev/nvme')
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Settings:
+    """The whole of `hosts.toml`."""
+
+    user: Final[UserSettings]
+    site: Final[SiteSettings]
+    dotfiles: Final[DotfilesSettings | None]
+    hosts: Final[tuple[HostSettings, ...]]
+
+    def host(self, name: str) -> HostSettings:
+        """Return the host called `name`.
+
+        Raises:
+            SettingsError: No host has that name.
+        """
+        for host in self.hosts:
+            if host.name == name:
+                return host
+
+        known: Final[str] = ', '.join(host.name for host in self.hosts)
+        message: Final[str] = f'there is no host called {name!r}; hosts.toml has: {known}'
+        raise SettingsError(message)
+
+
+_HOST_NAME: Final[re.Pattern[str]] = re.compile(r'[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?')
+_ADDRESS: Final[re.Pattern[str]] = re.compile(r'[A-Za-z0-9:][A-Za-z0-9.:-]*')
+_USER_NAME: Final[re.Pattern[str]] = re.compile(r'[a-z_][a-z0-9_-]{0,31}')
+# A colon would start the next field of /etc/passwd.
+_FULL_NAME: Final[re.Pattern[str]] = re.compile(r'[^:\x00-\x1f\x7f]+')
+_COUNTRY: Final[re.Pattern[str]] = re.compile(r'[A-Z]{2}')
+_COMMIT: Final[re.Pattern[str]] = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
+_DISK: Final[re.Pattern[str]] = re.compile(r'/dev/(mmcblk[0-9]|nvme[0-9]n[0-9]|sd[a-z]|vd[a-z])')
+_PUBLIC_KEY: Final[re.Pattern[str]] = re.compile(
+    r'(?P<type>ssh-mldsa87-p384|ssh-mldsa44-ed25519|ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)'
+    r'|sk-ssh-ed25519@openssh\.com) (?P<key>[A-Za-z0-9+/]+={0,2})( [^\x00-\x1f\x7f]*)?'
+)
+# RFC 4251 writes the length of every field in front of it.
+_LENGTH_BYTES: Final[int] = 4
+_LONGEST_SSID: Final[int] = 32
+_HIGHEST_PORT: Final[int] = 65_535
+_SSH_PORT: Final[int] = 22
+
+
+@final
+class _Table:
+    """One TOML table, whose keys are taken one at a time so that the ones left over can be reported as unknown."""
+
+    def __init__(self, values: Mapping[str, object], *, path: str) -> None:
+        self._remaining: Final[dict[str, object]] = dict(values)
+        self._path: Final[str] = path
+
+    def name_of(self, key: str) -> str:
+        """Return the full name of `key`, for messages."""
+        return f'{self._path}.{key}' if self._path else key
+
+    def take[Value](self, key: str, kind: type[Value], *, default: Value | None = None) -> Value:
+        """Remove and return the value of `key`, or `default` if the key is absent.
+
+        Raises:
+            SettingsError: The key is absent and has no default, or its value is not a `kind`.
+        """
+        if key not in self._remaining:
+            if default is None:
+                message = f'{self.name_of(key)} is missing'
+                raise SettingsError(message)
+
+            return default
+
+        value: Final[object] = self._remaining.pop(key)
+
+        if not _is_exactly(value, kind):
+            message = f'{self.name_of(key)} must be a {_TOML_NAMES[kind]}'
+            raise SettingsError(message)
+
+        return value
+
+    def take_text(self, key: str, *, form: re.Pattern[str], expected: str) -> str:
+        """Remove and return the string `key`, which must match `form` as a whole.
+
+        Raises:
+            SettingsError: The key is absent, is not a string, or does not match.
+        """
+        value: Final[str] = self.take(key, str)
+
+        if form.fullmatch(value) is None:
+            message: Final[str] = f'{self.name_of(key)} must be {expected}, not {value!r}'
+            raise SettingsError(message)
+
+        return value
+
+    def take_choice[Choice: enum.StrEnum](self, key: str, choices: type[Choice]) -> Choice:
+        """Remove and return the string `key` as a member of `choices`.
+
+        Raises:
+            SettingsError: The key is absent, or its value is not one of the choices.
+        """
+        value: Final[str] = self.take(key, str)
+
+        try:
+            return choices(value)
+        except ValueError:
+            known: Final[str] = ', '.join(repr(choice.value) for choice in choices)
+            message: Final[str] = f'{self.name_of(key)} must be one of {known}, not {value!r}'
+            raise SettingsError(message) from None
+
+    def take_table(self, key: str) -> _Table:
+        """Remove and return the table `key`.
+
+        Raises:
+            SettingsError: The key is absent or is not a table.
+        """
+        return _Table(self.take(key, dict), path=self.name_of(key))
+
+    def take_optional_table(self, key: str) -> _Table | None:
+        """Remove and return the table `key`, or None if it is absent.
+
+        Raises:
+            SettingsError: The key is not a table.
+        """
+        return self.take_table(key) if key in self._remaining else None
+
+    def keys(self) -> tuple[str, ...]:
+        """Return the keys not taken yet."""
+        return tuple(self._remaining)
+
+    def finish(self) -> None:
+        """Check that every key was taken.
+
+        Raises:
+            SettingsError: Keys are left over, which usually means a spelling mistake.
+        """
+        if self._remaining:
+            names: Final[str] = ', '.join(self.name_of(key) for key in self._remaining)
+            message: Final[str] = f'unknown settings: {names}'
+            raise SettingsError(message)
+
+
+_TOML_NAMES: Final[Mapping[type, str]] = {
+    bool: 'boolean',
+    dict: 'table',
+    int: 'whole number',
+    list: 'list',
+    str: 'string',
+}
+
+
+def load_settings(path: Path) -> Settings:
+    """Read and validate the settings file at `path`.
+
+    Raises:
+        SettingsError: The file is missing, is not valid TOML, or holds a wrong value.
+    """
+    try:
+        text: Final[str] = path.read_text(encoding='utf-8')
+    except FileNotFoundError:
+        message = f'{path} does not exist; copy hosts.example.toml to {path.name} and fill it in'
+        raise SettingsError(message) from None
+
+    try:
+        return parse_settings(text)
+    except SettingsError as error:
+        message = f'{path.name}: {error}'
+        raise SettingsError(message) from None
+
+
+def parse_settings(text: str) -> Settings:
+    """Validate settings given as TOML text.
+
+    Raises:
+        SettingsError: The text is not valid TOML or holds a wrong value.
+    """
+    try:
+        root: Final[_Table] = _Table(tomllib.loads(text), path='')
+    except tomllib.TOMLDecodeError as error:
+        message: Final[str] = f'not valid TOML: {error}'
+        raise SettingsError(message) from None
+
+    user: Final[UserSettings] = _parse_user(root.take_table('user'))
+    site: Final[SiteSettings] = _parse_site(root.take_table('site'))
+    dotfiles_table: Final[_Table | None] = root.take_optional_table('dotfiles')
+    dotfiles: Final[DotfilesSettings | None] = None if dotfiles_table is None else _parse_dotfiles(dotfiles_table)
+    hosts: Final[tuple[HostSettings, ...]] = _parse_hosts(root.take_table('hosts'), site=site)
+    root.finish()
+
+    return Settings(user=user, site=site, dotfiles=dotfiles, hosts=hosts)
+
+
+def _parse_user(table: _Table) -> UserSettings:
+    keys: Final[tuple[str, ...]] = _take_list(table, 'authorized_keys', str)
+
+    if not keys:
+        message = f'{table.name_of("authorized_keys")} must hold at least one public key'
+        raise SettingsError(message)
+
+    _require_all(keys, _is_public_key, name=table.name_of('authorized_keys'), expected='public keys')
+    identity_file: Final[str] = table.take('identity_file', str, default='')
+    user: Final[UserSettings] = UserSettings(
+        name=table.take_text('name', form=_USER_NAME, expected='a lower-case account name'),
+        full_name=table.take_text('full_name', form=_FULL_NAME, expected='a name without colons'),
+        authorized_keys=keys,
+        identity_file=Path(identity_file).expanduser() if identity_file else None,
+    )
+
+    if user.name == 'root':
+        message = f'{table.name_of("name")} must not be root, which cannot log in'
+        raise SettingsError(message)
+
+    table.finish()
+
+    return user
+
+
+def _parse_site(table: _Table) -> SiteSettings:
+    time_zone: Final[str] = table.take('time_zone', str)
+
+    if time_zone not in zoneinfo.available_timezones():
+        message = f'{table.name_of("time_zone")} must be a time zone such as "Europe/Bucharest", not {time_zone!r}'
+        raise SettingsError(message)
+
+    wifi_table: Final[_Table | None] = table.take_optional_table('wifi')
+    wifi: Final[WifiSettings | None] = None if wifi_table is None else _parse_wifi(wifi_table)
+    table.finish()
+
+    return SiteSettings(time_zone=time_zone, wifi=wifi)
+
+
+def _parse_wifi(table: _Table) -> WifiSettings:
+    ssid: Final[str] = table.take('ssid', str)
+
+    if not 1 <= len(ssid.encode()) <= _LONGEST_SSID:
+        message: Final[str] = f'{table.name_of("ssid")} must be 1 to {_LONGEST_SSID} bytes long'
+        raise SettingsError(message)
+
+    country: Final[str] = table.take_text('country', form=_COUNTRY, expected='two capital letters, such as "RO"')
+    wpa3_only: Final[bool] = table.take('wpa3_only', bool, default=False)
+    table.finish()
+
+    return WifiSettings(ssid=ssid, country=country, wpa3_only=wpa3_only)
+
+
+def _parse_dotfiles(table: _Table) -> DotfilesSettings:
+    dotfiles: Final[DotfilesSettings] = DotfilesSettings(
+        path=Path(table.take('path', str)).expanduser(),
+        commit=table.take_text('commit', form=_COMMIT, expected='a full commit hash'),
+    )
+    table.finish()
+
+    return dotfiles
+
+
+def _parse_hosts(table: _Table, *, site: SiteSettings) -> tuple[HostSettings, ...]:
+    names: Final[tuple[str, ...]] = table.keys()
+
+    if not names:
+        message: Final[str] = 'hosts must describe at least one Raspberry Pi'
+        raise SettingsError(message)
+
+    return tuple(_parse_host(table.take_table(name), name=name, site=site) for name in names)
+
+
+def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings:
+    if _HOST_NAME.fullmatch(name) is None:
+        message = f'{name!r} is not a host name; use lower-case letters, digits, and hyphens'
+        raise SettingsError(message)
+
+    ports: Final[tuple[int, ...]] = _take_list(table, 'container_ports', int, default=[])
+    _require_all(ports, _is_port, name=table.name_of('container_ports'), expected='port numbers')
+
+    host: Final[HostSettings] = HostSettings(
+        name=name,
+        address=table.take_text('address', form=_ADDRESS, expected='a host name or an IP address'),
+        port=table.take('port', int, default=_SSH_PORT),
+        board=table.take_choice('board', Board),
+        disk=table.take_text('disk', form=_DISK, expected='a whole disk, such as "/dev/nvme0n1"'),
+        container_ports=ports,
+        kernel_nights=table.take_choice('kernel_nights', KernelNights),
+        clock_battery=table.take('clock_battery', bool, default=False),
+        wifi=table.take('wifi', bool, default=False),
+    )
+    _require_all((host.port,), _is_port, name=table.name_of('port'), expected='a port number')
+
+    if host.wifi and site.wifi is None:
+        message = f'{table.name_of("wifi")} is on, but site.wifi does not describe the network'
+        raise SettingsError(message)
+
+    if host.boots_from_nvme and host.board is Board.Pi4:
+        message = f'{table.name_of("disk")} is an NVMe drive, which a Raspberry Pi 4 cannot have'
+        raise SettingsError(message)
+
+    table.finish()
+
+    return host
+
+
+def _take_list[Item](
+    table: _Table, key: str, kind: type[Item], *, default: Sequence[Item] | None = None
+) -> tuple[Item, ...]:
+    values: Final[list[object]] = table.take(key, list, default=None if default is None else list(default))
+    items: Final[list[Item]] = []
+
+    for value in values:
+        if not _is_exactly(value, kind):
+            message = f'{table.name_of(key)} must hold only {_TOML_NAMES[kind]}s'
+            raise SettingsError(message)
+
+        items.append(value)
+
+    return tuple(items)
+
+
+def _require_all[Item](items: Iterable[Item], check: Callable[[Item], bool], *, name: str, expected: str) -> None:
+    for item in items:
+        if not check(item):
+            message = f'{name} must be {expected}, not {item!r}'
+            raise SettingsError(message)
+
+
+def _is_exactly[Value](value: object, kind: type[Value]) -> TypeIs[Value]:
+    # Python counts True and False as integers, and TOML does not.
+    return isinstance(value, kind) and (kind is bool or not isinstance(value, bool))
+
+
+def _is_public_key(text: str) -> bool:
+    # A key that lost its end while it was copied must not get through: it would replace the ones that work, and nobody
+    # could log in any more.
+    match: Final[re.Match[str] | None] = _PUBLIC_KEY.fullmatch(text)
+
+    if match is None:
+        return False
+
+    try:
+        remaining = base64.b64decode(match['key'], validate=True)
+    except binascii.Error:
+        return False
+
+    # The first field repeats the type, and the others are the key itself.
+    fields: Final[list[bytes]] = []
+
+    while remaining:
+        length = int.from_bytes(remaining[:_LENGTH_BYTES])
+        field = remaining[_LENGTH_BYTES : _LENGTH_BYTES + length]
+        remaining = remaining[_LENGTH_BYTES + length :]
+
+        if len(field) != length or not field:
+            return False
+
+        fields.append(field)
+
+    return len(fields) > 1 and fields[0] == match['type'].encode()
+
+
+def _is_port(number: int) -> bool:
+    return 1 <= number <= _HIGHEST_PORT
