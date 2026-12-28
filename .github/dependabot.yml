@@ -1,0 +1,32 @@
+# One pull request a month for the actions, which updates workflows/actions.lock
+# too, and one for the packages. Security updates come at once and are not
+# subject to the schedule or the cooldown. The commits carry no Signed-off-by, so
+# squash-merge them with a message that does.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A release that turns out to be malicious is usually withdrawn within days.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+  - package-ecosystem: uv
+    directory: /
+    # Also those that only other packages need.
+    allow:
+      - dependency-type: all
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      packages:
+        patterns: ["*"]
+    commit-message:
+      prefix: dependencies

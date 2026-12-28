@@ -1,0 +1,53 @@
+# Known problems in the packages: every day, because an advisory appears without
+# a commit, and when the packages change. Dependabot's alerts use GitHub's
+# database; this uses OSV, which also lists malware, and asks PyPI for abandoned
+# packages.
+name: Audit
+
+on:
+  push:
+    branches: ["**"]
+    paths: [.github/workflows/audit.yml, pyproject.toml, uv.lock]
+  pull_request:
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Packages
+    # A pull request from this repository was tested by the push of its commit,
+    # so only those from forks run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          # The newest version whose checksum this release of the action knows.
+          version: latest-known
+          require-checksums: true
+          enable-cache: false
+      - run: uv audit --locked --preview-features audit-command
+
+  changes:
+    name: Dependency review
+    # What a pull request adds, actions included.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@v5.0.1

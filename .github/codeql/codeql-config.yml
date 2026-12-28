@@ -1,0 +1,10 @@
+# What CodeQL looks for: the default queries, and those of lower severity or
+# precision. The linters cover what is only a matter of style.
+name: rpi
+
+queries:
+  - uses: security-extended
+
+# Code that no user runs.
+paths-ignore:
+  - tests
