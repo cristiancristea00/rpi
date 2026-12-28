@@ -96,7 +96,7 @@ def _require_alpine(volume: Path, latest_version: str) -> None:
         message = f'{volume} is not the boot partition of an Alpine image; flash the image first'
         raise MediumError(message)
 
-    release: Final[str] = marker.read_text(encoding='utf-8').strip()
+    release: Final[str] = marker.read_text().strip()
 
     if release.split()[:1] != [expected]:
         message = f'{volume} holds {release!r}, not the latest {expected}; run: uv run rpi image'

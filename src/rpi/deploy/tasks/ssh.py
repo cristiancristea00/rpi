@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The SSH server."""
 
-from collections.abc import Mapping
 from typing import Final
 
 from pyinfra import host
@@ -37,9 +36,9 @@ def configure_ssh(user: UserSettings) -> None:
     install_text(_SERVICE_CONFIGURATION, 'sshd_disable_keygen="yes"\n')
     supported: Final[str | None] = host.get_fact(Command, 'ssh -Q HostKeyAlgorithms')
 
-    key_files: Final[Mapping[HostKeyType, str]] = {
-        key_type: f'/etc/ssh/{key_type.file_name}' for key_type in HostKeyType
-    }
+    key_files: Final[frozendict[HostKeyType, str]] = frozendict(
+        (key_type, f'/etc/ssh/{key_type.file_name}') for key_type in HostKeyType
+    )
 
     for key_type, path in key_files.items():
         if key_type in (supported or '').split() and not host.get_fact(File, path=path):

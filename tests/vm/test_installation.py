@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from typing import Final
 
-import dataclasses
+import copy
 
 import pytest
 
@@ -27,7 +27,7 @@ def test_sudo_asks_for_the_password(installation: Installation) -> None:
 
 
 def test_root_cannot_log_in(installation: Installation) -> None:
-    root = dataclasses.replace(installation.connection, user='root')
+    root = copy.replace(installation.connection, user='root')
 
     assert 'Permission denied' in (root.find_problem() or '')
     assert installation.root_shell('grep ^root: /etc/shadow').startswith('root:!')

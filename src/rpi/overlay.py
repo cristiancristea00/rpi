@@ -9,7 +9,7 @@ memory. This overlay holds only what a remote installation needs; the installed 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Final, NamedTuple, final
+from typing import Final, NamedTuple, assert_never, final
 
 import io
 import tarfile
@@ -22,7 +22,7 @@ from rpi.settings import HostSettings, UserSettings
 from rpi.ssh_server import SSHD_CONFIGURATION_FILE, render_installer_configuration
 
 
-__all__ = ['OverlayFile', 'OverlayLink', 'build_overlay', 'overlay_entries', 'overlay_name']
+__all__ = ['OverlayEntry', 'OverlayFile', 'OverlayLink', 'build_overlay', 'overlay_entries', 'overlay_name']
 
 
 @final
@@ -42,6 +42,9 @@ class OverlayLink:
 
     path: Final[str]
     target: Final[str]
+
+
+type OverlayEntry = OverlayFile | OverlayLink
 
 
 @final
@@ -71,7 +74,7 @@ def overlay_name(host: HostSettings) -> str:
 
 def overlay_entries(
     host: HostSettings, *, user: UserSettings, host_keys: Sequence[HostKey], wpa_supplicant: str | None = None
-) -> tuple[OverlayFile | OverlayLink, ...]:
+) -> tuple[OverlayEntry, ...]:
     """Return what the overlay of `host` holds.
 
     Args:
@@ -84,7 +87,7 @@ def overlay_entries(
     packages: Final[list[str]] = [*_PACKAGES, *(_WIFI_PACKAGES if with_wifi else ())]
     services: Final[list[_Service]] = [*_SERVICES, *(_WIFI_SERVICES if with_wifi else ())]
 
-    entries: Final[list[OverlayFile | OverlayLink]] = [
+    entries: Final[list[OverlayEntry]] = [
         OverlayFile('etc/.default_boot_services', ''),
         OverlayFile('etc/apk/repositories', render_repositories()),
         OverlayFile('etc/apk/world', _lines(sorted(packages))),
@@ -100,9 +103,13 @@ def overlay_entries(
         OverlayFile('var/lib/misc/openrc-shutdowntime', ''),
     ]
 
-    for key in host_keys:
-        entries.append(OverlayFile(f'etc/ssh/{key.key_type.file_name}', key.private, 0o600))
-        entries.append(OverlayFile(f'etc/ssh/{key.key_type.file_name}.pub', _lines([key.public])))
+    entries.extend(
+        *(
+            OverlayFile(f'etc/ssh/{key.key_type.file_name}', key.private, 0o600),
+            OverlayFile(f'etc/ssh/{key.key_type.file_name}.pub', _lines([key.public])),
+        )
+        for key in host_keys
+    )
 
     if wpa_supplicant is not None:
         entries.append(OverlayFile('etc/wpa_supplicant/wpa_supplicant.conf', wpa_supplicant, 0o600))
@@ -117,7 +124,7 @@ def overlay_entries(
     return tuple(sorted(entries, key=lambda entry: entry.path))
 
 
-def build_overlay(entries: Iterable[OverlayFile | OverlayLink], *, modified: float | None = None) -> bytes:
+def build_overlay(entries: Iterable[OverlayEntry], *, modified: float | None = None) -> bytes:
     """Return `entries` as the compressed archive the boot script expects.
 
     Args:
@@ -143,6 +150,8 @@ def build_overlay(entries: Iterable[OverlayFile | OverlayLink], *, modified: flo
                     archive.addfile(_file_member(path, timestamp, mode=mode, size=len(data)), io.BytesIO(data))
                 case OverlayLink(path, target):
                     archive.addfile(_link_member(path, timestamp, target=target))
+                case _:
+                    assert_never(entry)
 
     return buffer.getvalue()
 

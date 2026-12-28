@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Runs an Alpine virtual machine in QEMU, started from the same kind of medium as a Raspberry Pi."""
 
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, final
@@ -40,7 +40,7 @@ class Network:
     # The first part of its addresses. Connections come from the second address in it.
     prefix: Final[str]
     # Ports of the machine, each with the port of this computer through which it can be reached.
-    ports: Final[Mapping[int, int]]
+    ports: Final[frozendict[int, int]]
 
 
 @final
@@ -101,7 +101,7 @@ class VirtualMachine:
         """Plug in or unplug the cable of the network card called `network`."""
         with (
             socket.create_connection(('127.0.0.1', self._control_port), timeout=10) as connection,
-            connection.makefile('rw', encoding='utf-8') as control,
+            connection.makefile('rw') as control,
         ):
             # QEMU greets first, and it accepts commands only after this one.
             control.readline()
@@ -146,9 +146,9 @@ def _build_command(
         *('-accel', accelerator.name, '-cpu', accelerator.processor),
         *('-drive', f'if=pflash,format=raw,readonly=on,file={_find_firmware()}'),
         *('-drive', f'if=pflash,format=raw,file={directory / "variables.fd"}'),
-        *(argument for drive in drives for argument in ('-drive', drive)),
-        *(argument for network in networks for argument in ('-netdev', _render_network(network))),
-        *(argument for device in devices for argument in ('-device', device)),
+        *(*('-drive', drive) for drive in drives),
+        *(*('-netdev', _render_network(network)) for network in networks),
+        *(*('-device', device) for device in devices),
         *('-display', 'none', '-monitor', 'none'),
     )
 

@@ -4,30 +4,32 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Final
 
-import dataclasses
+import copy
 
 import pytest
 
 from rpi import cli, installer
-from rpi.installer import InstallationError, Target, install
+from rpi.installer import InstallationError, Target, TargetHandler, install
 from rpi.remote import Connection
 from rpi.settings import Board, HostSettings, Settings
 
 
 # What describe.sh prints on a Raspberry Pi 5 that was started from an SD card.
-_FACTS: Final[Mapping[str, str]] = {
-    'model': 'Raspberry Pi 5 Model B Rev 1.0',
-    'root': 'tmpfs',
-    'medium': '/dev/mmcblk0',
-    'disk_sectors': '1000215216',
-    'disk_sector_bytes': '512',
-    'disk_model': 'Example SSD',
-    'disk_serial': 'S1',
-    'bootloader_built': '1765152000',
-    'bootloader_capabilities': '127',
-    'bootloader_configuration': 'BOOT_ORDER=0xf461|PCIE_PROBE=1|',
-    'supply_milliamperes': '5000',
-}
+_FACTS: Final[frozendict[str, str]] = frozendict(
+    {
+        'model': 'Raspberry Pi 5 Model B Rev 1.0',
+        'root': 'tmpfs',
+        'medium': '/dev/mmcblk0',
+        'disk_sectors': '1000215216',
+        'disk_sector_bytes': '512',
+        'disk_model': 'Example SSD',
+        'disk_serial': 'S1',
+        'bootloader_built': '1765152000',
+        'bootloader_capabilities': '127',
+        'bootloader_configuration': 'BOOT_ORDER=0xf461|PCIE_PROBE=1|',
+        'supply_milliamperes': '5000',
+    }
+)
 
 
 class _DriveErasedError(Exception):
@@ -85,7 +87,7 @@ def test_nothing_is_erased_on_the_wrong_machine(
 
 
 def test_a_real_board_is_not_a_virtual_machine(start: Callable[..., Target], host: HostSettings) -> None:
-    virtual = dataclasses.replace(host, board=Board.Virtual)
+    virtual = copy.replace(host, board=Board.Virtual)
 
     with pytest.raises(InstallationError, match=r'hosts\.toml says virtual'):
         start(virtual)
@@ -99,7 +101,7 @@ def test_only_the_name_of_the_drive_confirms(
 ) -> None:
     target = start(host)
 
-    def fake_install(*_arguments: object, confirm: Callable[[Target], None], **_options: object) -> None:
+    def fake_install(*_arguments: object, confirm: TargetHandler, **_options: object) -> None:
         confirm(target)
 
     monkeypatch.setattr(cli, 'load_settings', lambda _path: settings)

@@ -60,7 +60,7 @@ def generate_host_key(key_type: HostKeyType, comment: str) -> HostKey:
         return HostKey(
             key_type=key_type,
             private=path.read_text(encoding='ascii'),
-            public=path.with_suffix('.pub').read_text(encoding='utf-8').strip(),
+            public=path.with_suffix('.pub').read_text().strip(),
         )
 
 

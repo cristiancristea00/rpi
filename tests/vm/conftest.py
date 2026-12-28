@@ -55,13 +55,13 @@ _RESTART_SECONDS: Final[float] = 300.0
 class Installation:
     """The installed machine and how to reach it."""
 
-    environment: Final[dict[str, str]]
+    environment: Final[frozendict[str, str]]
     connection: Final[Connection]
     machine: Final[VirtualMachine]
     # Ports of the machine, each with the one of this computer that leads to it from its home network.
-    ports: Final[Mapping[int, int]]
+    ports: Final[frozendict[int, int]]
     # The same from the internet.
-    public_ports: Final[Mapping[int, int]]
+    public_ports: Final[frozendict[int, int]]
 
     def rpi(self, *arguments: str) -> str:
         """Run one of the project's commands and return its output."""
@@ -125,7 +125,9 @@ def fixture_installation(
     release = find_latest_release(ImageKind.Virtual)
     image = fetch_image(release, IMAGE_DIRECTORY)
     dotfiles = _write_dotfiles(directory / 'dotfiles')
-    ports, public_ports = ({port: free_port() for port in (SSH_PORT, OPEN_PORT, CLOSED_PORT)} for _network in range(2))
+    ports, public_ports = (
+        frozendict((port, free_port()) for port in (SSH_PORT, OPEN_PORT, CLOSED_PORT)) for _network in range(2)
+    )
     environment = _write_configuration(directory, port=ports[SSH_PORT], disk=disk, dotfiles=dotfiles)
 
     # What `rpi prepare` expects of a flashed Raspberry Pi image. The machine starts from the image next to it.
@@ -160,7 +162,7 @@ def fixture_installation(
             )
     finally:
         # Shown by pytest only if a test failed.
-        print(machine.console.read_text(encoding='utf-8', errors='replace')[-8000:])
+        print(machine.console.read_text(errors='replace')[-8000:])
 
 
 @pytest.fixture(scope='module', name='configured')
@@ -170,7 +172,7 @@ def fixture_configured(installation: Installation) -> Installation:
     return installation
 
 
-def _write_configuration(directory: Path, *, port: int, disk: str, dotfiles: str) -> dict[str, str]:
+def _write_configuration(directory: Path, *, port: int, disk: str, dotfiles: str) -> frozendict[str, str]:
     identity = directory / 'identity'
     subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(identity)], check=True)
     hosts = directory / 'hosts.toml'
@@ -197,13 +199,15 @@ container_ports = [{OPEN_PORT}]
 kernel_nights = "even"
 """)
 
-    return {
-        **os.environ,
-        'RPI_HOSTS_FILE': str(hosts),
-        'RPI_STATE_DIRECTORY': str(directory / 'state'),
-        'RPI_SECRET_USER_PASSWORD': USER_PASSWORD,
-        'RPI_SECRET_TAILSCALE_KEY_VM': '',
-    }
+    return frozendict(
+        {
+            **os.environ,
+            'RPI_HOSTS_FILE': str(hosts),
+            'RPI_STATE_DIRECTORY': str(directory / 'state'),
+            'RPI_SECRET_USER_PASSWORD': USER_PASSWORD,
+            'RPI_SECRET_TAILSCALE_KEY_VM': '',
+        }
+    )
 
 
 def _write_dotfiles(directory: Path) -> str:
@@ -235,7 +239,7 @@ def _write_dotfiles(directory: Path) -> str:
     return git('rev-parse', 'HEAD')
 
 
-def _run_rpi(arguments: Sequence[str], environment: dict[str, str]) -> str:
+def _run_rpi(arguments: Sequence[str], environment: Mapping[str, str]) -> str:
     result = subprocess.run(
         [sys.executable, '-m', 'rpi', *arguments],
         check=False,

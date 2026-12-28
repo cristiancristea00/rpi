@@ -19,11 +19,7 @@ from rpi.settings import Board
 
 __all__ = ['Bootloader', 'Judgement', 'Verdict', 'judge_drive']
 
-# The digits of BOOT_ORDER, which the bootloader tries from the right to the left.
-_SD_CARD: Final[str] = '1'
-_USB: Final[str] = '4'
-_NVME: Final[str] = '6'
-# Whatever follows these is never tried: stop, and start again from the right.
+# Whatever follows these digits in BOOT_ORDER is never tried: stop, and start again from the right.
 _LAST: Final[re.Pattern[str]] = re.compile(r'[ef]', re.IGNORECASE)
 
 # What a Raspberry Pi 4 tries without the setting. Nothing says it for a Raspberry Pi 5.
@@ -43,7 +39,16 @@ _IMAGER: Final[str] = (
     'write an SD card in Raspberry Pi Imager with Misc utility images > Bootloader for this board > {image}, start the '
     'Raspberry Pi from it until the green light blinks quickly, and try again'
 )
-_IMAGE_NAMES: Final[Mapping[Board, str]] = {Board.Pi4: 'USB Boot', Board.Pi5: 'NVMe/USB Boot'}
+_IMAGE_NAMES: Final[frozendict[Board, str]] = frozendict({Board.Pi4: 'USB Boot', Board.Pi5: 'NVMe/USB Boot'})
+
+
+@final
+class _Drive(enum.StrEnum):
+    """A kind of drive, as its digit in BOOT_ORDER, which the bootloader reads from the right to the left."""
+
+    SdCard = '1'
+    Usb = '4'
+    Nvme = '6'
 
 
 @final
@@ -99,7 +104,7 @@ class Bootloader:
         for line in self.configuration.splitlines():
             if (header := _SECTION.fullmatch(line.strip())) is not None:
                 section = header['name']
-            elif section == 'all' and (setting := _SETTING.match(line)) is not None:
+            elif section == 'all' and (setting := _SETTING.prefixmatch(line)) is not None:
                 values[setting['name']] = setting['value']
 
         return values.get(name)
@@ -122,18 +127,18 @@ def judge_drive(
     if board is Board.Virtual:
         return fine
 
-    digit: Final[str] = _digit_of(disk)
+    drive: Final[_Drive] = _drive_of(disk)
     # Looked at even if the system was started from the drive, because after a warm restart, the bootloader starts from
     # USB with a weak supply too.
-    supply: Final[Judgement | None] = _judge_supply(bootloader) if digit == _USB and board is Board.Pi5 else None
+    supply: Final[Judgement | None] = _judge_supply(bootloader) if drive is _Drive.Usb and board is Board.Pi5 else None
 
     if started_from_it:
         return supply or fine
 
     problems: Final[Sequence[Judgement | None]] = (
         supply,
-        _judge_age(digit, board=board, bootloader=bootloader, sector_bytes=sector_bytes),
-        _judge_order(digit, board=board, bootloader=bootloader),
+        _judge_age(drive, board=board, bootloader=bootloader, sector_bytes=sector_bytes),
+        _judge_order(drive, board=board, bootloader=bootloader),
     )
 
     # What cannot be known must not hide what is known to be impossible.
@@ -163,20 +168,20 @@ def _judge_supply(bootloader: Bootloader) -> Judgement | None:
     return None
 
 
-def _judge_age(digit: str, *, board: Board, bootloader: Bootloader, sector_bytes: int) -> Judgement | None:
+def _judge_age(drive: _Drive, *, board: Board, bootloader: Bootloader, sector_bytes: int) -> Judgement | None:
     problem: str | None = None
     large_sectors: Final[bool] = sector_bytes != _USUAL_SECTOR_BYTES
 
-    if digit == _USB and large_sectors:
+    if drive is _Drive.Usb and large_sectors:
         # No version can do this, so the steps for a new one would not help.
         return Judgement(
             verdict=Verdict.Impossible,
             explanation=f'on USB, it needs a drive with sectors of 512 bytes, not {sector_bytes}',
         )
 
-    if digit == _USB and board is Board.Pi4 and bootloader.has_usb_support is False:
+    if drive is _Drive.Usb and board is Board.Pi4 and bootloader.has_usb_support is False:
         problem = 'USB'
-    elif digit == _NVME and bootloader.built is not None:
+    elif drive is _Drive.Nvme and bootloader.built is not None:
         if bootloader.built < _FIRST_WITH_NVME:
             problem = 'NVMe'
         elif large_sectors and bootloader.built < _FIRST_WITH_LARGE_NVME_SECTORS:
@@ -187,23 +192,23 @@ def _judge_age(digit: str, *, board: Board, bootloader: Bootloader, sector_bytes
 
     return Judgement(
         verdict=Verdict.Impossible,
-        explanation=f'the bootloader is too old for {problem}; {_imager_steps(digit, board)}',
+        explanation=f'the bootloader is too old for {problem}; {_imager_steps(drive, board)}',
     )
 
 
-def _judge_order(digit: str, *, board: Board, bootloader: Bootloader) -> Judgement | None:
+def _judge_order(drive: _Drive, *, board: Board, bootloader: Bootloader) -> Judgement | None:
     order: Final[str | None] = _boot_order(board, bootloader)
 
     if order is None:
         return Judgement(verdict=Verdict.Unknown, explanation='the settings of the bootloader could not be read')
 
-    if digit not in order:
+    if drive not in order:
         return Judgement(
             verdict=Verdict.Impossible,
-            explanation=f'the bootloader never tries this kind of drive; {_imager_steps(digit, board)}',
+            explanation=f'the bootloader never tries this kind of drive; {_imager_steps(drive, board)}',
         )
 
-    if digit == _NVME and bootloader.setting('PCIE_PROBE') != '1':
+    if drive is _Drive.Nvme and bootloader.setting('PCIE_PROBE') != '1':
         return Judgement(
             verdict=Verdict.Unknown,
             explanation=(
@@ -228,12 +233,12 @@ def _boot_order(board: Board, bootloader: Bootloader) -> str | None:
     return _DEFAULT_ORDER_PI4 if is_default and board is Board.Pi4 else None
 
 
-def _imager_steps(digit: str, board: Board) -> str:
-    return _IMAGER.format(image='SD Card Boot' if digit == _SD_CARD else _IMAGE_NAMES[board])
+def _imager_steps(drive: _Drive, board: Board) -> str:
+    return _IMAGER.format(image='SD Card Boot' if drive is _Drive.SdCard else _IMAGE_NAMES[board])
 
 
-def _digit_of(disk: str) -> str:
+def _drive_of(disk: str) -> _Drive:
     if disk.startswith('/dev/nvme'):
-        return _NVME
+        return _Drive.Nvme
 
-    return _SD_CARD if disk.startswith('/dev/mmcblk') else _USB
+    return _Drive.SdCard if disk.startswith('/dev/mmcblk') else _Drive.Usb

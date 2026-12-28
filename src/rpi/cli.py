@@ -84,24 +84,24 @@ def _build_parser() -> argparse.ArgumentParser:
     prepare: Final[argparse.ArgumentParser] = commands.add_parser(
         'prepare', help='make a flashed image reachable over SSH'
     )
-    prepare.add_argument('host', help='the name of the Raspberry Pi in hosts.toml')
-    prepare.add_argument('volume', type=Path, help='the mounted boot partition, such as /Volumes/PIBOOT')
+    prepare.add_argument('host', help='the name of the Raspberry Pi in `hosts.toml`')
+    prepare.add_argument('volume', type=Path, help='the mounted boot partition, such as `/Volumes/PIBOOT`')
     prepare.add_argument('--wifi', action='store_true', help='let the installer use Wi-Fi as well as the cable')
     prepare.set_defaults(run=_run_prepare)
 
     install_command: Final[argparse.ArgumentParser] = commands.add_parser(
         'install', help='install Alpine onto the drive of a Raspberry Pi that was started from a prepared image'
     )
-    install_command.add_argument('host', help='the name of the Raspberry Pi in hosts.toml')
+    install_command.add_argument('host', help='the name of the Raspberry Pi in `hosts.toml`')
     install_command.add_argument(
-        '--erase', metavar='DRIVE', help='erase this drive without asking, which must be the one in hosts.toml'
+        '--erase', metavar='DRIVE', help='erase this drive without asking, which must be the one in `hosts.toml`'
     )
     install_command.set_defaults(run=_run_install)
 
     apply_command: Final[argparse.ArgumentParser] = commands.add_parser(
         'apply', help='configure the installed Raspberry Pis; safe to repeat'
     )
-    apply_command.add_argument('hosts', nargs='*', help='names from hosts.toml; all of them by default')
+    apply_command.add_argument('hosts', nargs='*', help='names from `hosts.toml`; all of them by default')
     apply_command.add_argument('--dry-run', action='store_true', help='only show which files would change')
     apply_command.set_defaults(run=_run_apply)
 
@@ -110,7 +110,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ('measure', _run_measure, 'show how much memory they use, and for what'),
     ):
         command = commands.add_parser(name, help=text)
-        command.add_argument('hosts', nargs='*', help='names from hosts.toml; all of them by default')
+        command.add_argument('hosts', nargs='*', help='names from `hosts.toml`; all of them by default')
         command.set_defaults(run=run)
 
     return parser

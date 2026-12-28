@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from typing import Final
 
-import dataclasses
+import copy
 import re
 
 import pytest
@@ -33,7 +33,7 @@ def test_the_networks_fall_back_from_wpa3_to_wpa2() -> None:
 
 
 def test_the_fallback_can_be_turned_off() -> None:
-    configuration = render_wpa_supplicant(dataclasses.replace(_WIFI, wpa3_only=True), passphrase='correct horse')
+    configuration = render_wpa_supplicant(copy.replace(_WIFI, wpa3_only=True), passphrase='correct horse')
 
     assert re.findall(r'key_mgmt=(.+)', configuration) == ['SAE']
 

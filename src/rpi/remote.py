@@ -149,9 +149,7 @@ class Connection:
         if control_path is not None:
             options.update(ControlMaster='auto', ControlPath=_render_path(control_path), ControlPersist='60')
 
-        flags: Final[tuple[str, ...]] = tuple(
-            argument for name, value in options.items() for argument in ('-o', f'{name}={value}')
-        )
+        flags: Final[tuple[str, ...]] = tuple(*('-o', f'{name}={value}') for name, value in options.items())
 
         # Options go before the address, and a remote command after it.
         if arguments and arguments[0].startswith('-'):
@@ -159,7 +157,7 @@ class Connection:
 
         return ['ssh', *flags, self.address, *arguments]
 
-    def options(self) -> dict[str, str]:
+    def options(self) -> frozendict[str, str]:
         """Return the options of `ssh` that find and verify the Raspberry Pi and choose the account and algorithms."""
         options: Final[dict[str, str]] = {
             # Not left to the address on the command line, because a block for it in the user's own configuration would
@@ -182,7 +180,7 @@ class Connection:
             options['IdentityFile'] = _render_path(self.identity_file)
             options['IdentitiesOnly'] = 'yes'
 
-        return options
+        return frozendict(options)
 
     def _host_key_types(self) -> tuple[HostKeyType, ...]:
         # The Raspberry Pi may have a key that is not recorded yet, for example since its OpenSSH supports a stronger
@@ -208,15 +206,13 @@ def load_script(*names: str) -> str:
     """Return the text of the scripts `names` that come with this package, joined and ready to write log lines."""
     package: Final[Traversable] = resources.files('rpi')
 
-    return ''.join(
-        (package / path).read_text(encoding='utf-8') for path in (_LOG_LIBRARY, *(f'files/{name}' for name in names))
-    )
+    return ''.join((package / path).read_text() for path in (_LOG_LIBRARY, *(f'files/{name}' for name in names)))
 
 
-def log_variables(name: str) -> dict[str, str]:
+def log_variables(name: str) -> frozendict[str, str]:
     """Return the variables with which a script from `load_script` writes its log lines as `name`."""
     # The script cannot see a terminal at the other end of the connection, so the Mac decides about colour.
-    return {'log_name': name, 'log_colour': 'always' if wants_colour(sys.stderr, os.environ) else 'never'}
+    return frozendict(log_name=name, log_colour='always' if wants_colour(sys.stderr, os.environ) else 'never')
 
 
 def _render_path(path: Path) -> str:

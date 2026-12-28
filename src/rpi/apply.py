@@ -41,7 +41,7 @@ def apply(settings: Settings, hosts: Sequence[HostSettings], *, dry_run: bool = 
     Raises:
         ApplyError: Something failed on at least one host. pyinfra has printed what.
     """
-    limit: Final[list[str]] = [argument for host in hosts for argument in ('--limit', host.name)]
+    limit: Final[list[str]] = [*('--limit', host.name) for host in hosts]
 
     with resources.as_file(resources.files('rpi') / 'deploy') as directory:
         # In a process of its own, because pyinfra replaces parts of Python's standard library when it starts.
@@ -61,7 +61,7 @@ def apply(settings: Settings, hosts: Sequence[HostSettings], *, dry_run: bool = 
             _finish(user_connection(settings, host), host)
 
         SSH_CONFIGURATION_FILE.write_text(
-            render_ssh_configuration(user_connection(settings, host) for host in settings.hosts), encoding='utf-8'
+            render_ssh_configuration(user_connection(settings, host) for host in settings.hosts)
         )
 
     if result.returncode != 0:

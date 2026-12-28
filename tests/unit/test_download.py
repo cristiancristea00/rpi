@@ -25,9 +25,12 @@ class _Response(io.BytesIO):
         self.headers = {'Content-Length': str(len(content) if size is None else size)}
 
 
+type _Answer = bytes | Exception | _Response
+
+
 @pytest.fixture(name='answers')
-def fixture_answers(monkeypatch: pytest.MonkeyPatch) -> list[bytes | Exception | _Response]:
-    answers: list[bytes | Exception | _Response] = []
+def fixture_answers(monkeypatch: pytest.MonkeyPatch) -> list[_Answer]:
+    answers: list[_Answer] = []
 
     def urlopen(_url: str, *, timeout: float) -> _Response:
         assert timeout > 0
@@ -48,7 +51,7 @@ def _http_error(code: int) -> HTTPError:
     return HTTPError(_URL, code, 'an error', Message(), None)
 
 
-def test_a_temporary_failure_is_tried_again(answers: list[bytes | Exception | _Response], tmp_path: Path) -> None:
+def test_a_temporary_failure_is_tried_again(answers: list[_Answer], tmp_path: Path) -> None:
     answers += [TimeoutError('timed out'), _http_error(503), b'content']
 
     fetch_file(_URL, tmp_path / 'file')
@@ -56,7 +59,7 @@ def test_a_temporary_failure_is_tried_again(answers: list[bytes | Exception | _R
     assert (tmp_path / 'file').read_bytes() == b'content'
 
 
-def test_the_attempts_are_limited(answers: list[bytes | Exception | _Response]) -> None:
+def test_the_attempts_are_limited(answers: list[_Answer]) -> None:
     answers += [TimeoutError('timed out')] * 4
 
     with pytest.raises(DownloadError, match='timed out'):
@@ -65,7 +68,7 @@ def test_the_attempts_are_limited(answers: list[bytes | Exception | _Response]) 
     assert len(answers) == 1
 
 
-def test_a_missing_file_is_not_tried_again(answers: list[bytes | Exception | _Response]) -> None:
+def test_a_missing_file_is_not_tried_again(answers: list[_Answer]) -> None:
     answers += [_http_error(404), b'content']
 
     with pytest.raises(DownloadError, match='404'):
@@ -74,16 +77,14 @@ def test_a_missing_file_is_not_tried_again(answers: list[bytes | Exception | _Re
     assert len(answers) == 1
 
 
-def test_an_unencrypted_address_is_refused(answers: list[bytes | Exception | _Response]) -> None:
+def test_an_unencrypted_address_is_refused(answers: list[_Answer]) -> None:
     with pytest.raises(DownloadError, match='not an https address'):
         fetch_text('http://example.com/')
 
     assert not answers
 
 
-def test_a_download_that_ends_early_is_tried_again(
-    answers: list[bytes | Exception | _Response], tmp_path: Path
-) -> None:
+def test_a_download_that_ends_early_is_tried_again(answers: list[_Answer], tmp_path: Path) -> None:
     answers += [_Response(b'con', size=7), IncompleteRead(b'con', 4), b'content']
 
     fetch_file(_URL, tmp_path / 'file')
@@ -91,7 +92,7 @@ def test_a_download_that_ends_early_is_tried_again(
     assert (tmp_path / 'file').read_bytes() == b'content'
 
 
-def test_a_detour_over_an_unencrypted_address_is_refused(answers: list[bytes | Exception | _Response]) -> None:
+def test_a_detour_over_an_unencrypted_address_is_refused(answers: list[_Answer]) -> None:
     answers += [_Response(b'content', url='http://example.com/file'), b'content']
 
     with pytest.raises(DownloadError, match='not an https address'):

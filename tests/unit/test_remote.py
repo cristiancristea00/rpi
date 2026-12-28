@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from pathlib import Path
 
-import dataclasses
+import copy
 import subprocess
 
 import pytest
@@ -73,7 +73,7 @@ def test_the_address_of_the_tool_wins_over_the_configuration_of_the_user(
 ) -> None:
     file = tmp_path / 'ssh_config'
     file.write_text(render_ssh_configuration([connection]))
-    moved = dataclasses.replace(connection, address='pi5')
+    moved = copy.replace(connection, address='pi5')
     ssh, *arguments = moved.command('true')
     result = subprocess.run([ssh, '-G', '-F', str(file), *arguments], capture_output=True, check=True, text=True)
 
@@ -81,7 +81,7 @@ def test_the_address_of_the_tool_wins_over_the_configuration_of_the_user(
 
 
 def test_a_path_may_have_any_character(connection: Connection, tmp_path: Path) -> None:
-    strange = dataclasses.replace(connection, known_hosts=tmp_path / "100% it's")
+    strange = copy.replace(connection, known_hosts=tmp_path / "100% it's")
     ssh, *arguments = strange.command('true', control_path=tmp_path / 'a%b')
     result = subprocess.run([ssh, '-G', *arguments], capture_output=True, check=True, text=True)
 

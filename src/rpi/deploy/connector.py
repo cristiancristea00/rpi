@@ -10,7 +10,7 @@ input stream. pyinfra itself would put it into a command line, which every proce
 from collections.abc import Iterable, Iterator
 from io import IOBase
 from pathlib import Path
-from typing import IO, Final, NamedTuple, TypedDict, Unpack, cast, final, override
+from typing import IO, Final, NamedTuple, ReadOnly, TypedDict, Unpack, cast, final, override
 
 import shutil
 import tempfile
@@ -38,8 +38,8 @@ __all__ = ['ConnectorData', 'OpenSshConnector']
 class ConnectorData(TypedDict):
     """What the inventory has to provide for a host."""
 
-    connection: Connection
-    sudo_password: str
+    connection: ReadOnly[Connection]
+    sudo_password: ReadOnly[str]
 
 
 # A lost connection or power cut must not leave half a file, which could keep the Raspberry Pi from starting or let

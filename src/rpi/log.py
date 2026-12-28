@@ -16,13 +16,15 @@ __all__ = ['LineFormatter', 'configure_logging', 'wants_colour']
 _RESET: Final[str] = '\033[0m'
 _STAMP_COLOUR: Final[str] = '\033[2m'
 _TAG_COLOUR: Final[str] = '\033[36m'
-_LEVEL_COLOURS: Final[Mapping[int, str]] = {
-    logging.DEBUG: '\033[34m',
-    logging.INFO: '\033[32m',
-    logging.WARNING: '\033[33m',
-    logging.ERROR: '\033[1m\033[31m',
-    logging.CRITICAL: '\033[1m\033[31m',
-}
+_LEVEL_COLOURS: Final[frozendict[int, str]] = frozendict(
+    {
+        logging.DEBUG: '\033[34m',
+        logging.INFO: '\033[32m',
+        logging.WARNING: '\033[33m',
+        logging.ERROR: '\033[1m\033[31m',
+        logging.CRITICAL: '\033[1m\033[31m',
+    }
+)
 _COLOURLESS_TERMINALS: Final[frozenset[str]] = frozenset({'', 'dumb'})
 
 

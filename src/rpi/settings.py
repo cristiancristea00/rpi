@@ -256,13 +256,15 @@ class _Table:
             raise SettingsError(message)
 
 
-_TOML_NAMES: Final[Mapping[type, str]] = {
-    bool: 'boolean',
-    dict: 'table',
-    int: 'whole number',
-    list: 'list',
-    str: 'string',
-}
+_TOML_NAMES: Final[frozendict[type, str]] = frozendict(
+    {
+        bool: 'boolean',
+        dict: 'table',
+        int: 'whole number',
+        list: 'list',
+        str: 'string',
+    }
+)
 
 
 def load_settings(path: Path) -> Settings:
@@ -272,7 +274,7 @@ def load_settings(path: Path) -> Settings:
         SettingsError: The file is missing, is not valid TOML, or holds a wrong value.
     """
     try:
-        text: Final[str] = path.read_text(encoding='utf-8')
+        text: Final[str] = path.read_text()
     except FileNotFoundError:
         message = f'{path} does not exist; copy hosts.example.toml to {path.name} and fill it in'
         raise SettingsError(message) from None

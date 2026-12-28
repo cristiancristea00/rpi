@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Installs Alpine onto a drive of a Raspberry Pi that was started from a prepared image."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, final
@@ -22,7 +22,7 @@ from rpi.settings import Board, HostSettings, Settings
 from rpi.ssh_server import render_installed_configuration
 
 
-__all__ = ['InstallationError', 'Target', 'install', 'record_host_keys', 'user_connection']
+__all__ = ['InstallationError', 'Target', 'TargetHandler', 'install', 'record_host_keys', 'user_connection']
 
 _LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 
@@ -33,10 +33,12 @@ _RETRY_SECONDS: Final[float] = 3.0
 
 # The start of the name each board reports for itself. A virtual machine has no name, or one of these.
 _VIRTUAL_MODELS: Final[frozenset[str]] = frozenset({'', 'linux,dummy-virt'})
-_MODELS: Final[Mapping[Board, tuple[str, ...]]] = {
-    Board.Pi4: ('Raspberry Pi 4', 'Raspberry Pi Compute Module 4'),
-    Board.Pi5: ('Raspberry Pi 5', 'Raspberry Pi Compute Module 5'),
-}
+_MODELS: Final[frozendict[Board, tuple[str, ...]]] = frozendict(
+    {
+        Board.Pi4: ('Raspberry Pi 4', 'Raspberry Pi Compute Module 4'),
+        Board.Pi5: ('Raspberry Pi 5', 'Raspberry Pi Compute Module 5'),
+    }
+)
 
 
 @final
@@ -69,6 +71,9 @@ class Target:
         return self.disk == self.medium
 
 
+type TargetHandler = Callable[[Target], None]
+
+
 def user_connection(settings: Settings, host: HostSettings) -> Connection:
     """Return how the user logs in to the installed system of `host`."""
     return Connection(
@@ -98,8 +103,8 @@ def install(
     host: HostSettings,
     *,
     user_password: str,
-    confirm: Callable[[Target], None],
-    before_restart: Callable[[Target], None],
+    confirm: TargetHandler,
+    before_restart: TargetHandler,
 ) -> None:
     """Erase the drive of `host`, install Alpine onto it, restart the Raspberry Pi, and check that the user can log in.
 
@@ -174,7 +179,9 @@ def _describe(installer: Connection, host: HostSettings) -> Target:
     lines: Final[list[str]] = installer.run(
         load_script('drive.sh', 'describe.sh'), {**log_variables('describe'), 'disk': host.disk}
     ).splitlines()
-    facts: Final[dict[str, str]] = {name: value for name, _, value in (line.partition('=') for line in lines)}
+    facts: Final[frozendict[str, str]] = frozendict(
+        (name, value) for name, _, value in (line.partition('=') for line in lines)
+    )
 
     if facts['root'] != 'tmpfs':
         message = f'{host.name} runs from a drive, not from a prepared image; installing it again would erase it'

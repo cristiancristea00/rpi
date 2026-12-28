@@ -6,7 +6,7 @@ from collections.abc import Generator, Sequence
 from io import StringIO
 from pathlib import Path
 from string.templatelib import Template
-from typing import Final, NamedTuple, TypedDict, final
+from typing import Final, NamedTuple, ReadOnly, TypedDict, final
 
 from pyinfra import host
 from pyinfra.api import operation
@@ -48,8 +48,8 @@ _CRASHED: Final[str] = '32'
 class RetryArguments(TypedDict):
     """How often pyinfra repeats an operation that failed."""
 
-    _retries: int
-    _retry_delay: int
+    _retries: ReadOnly[int]
+    _retry_delay: ReadOnly[int]
 
 
 @final
