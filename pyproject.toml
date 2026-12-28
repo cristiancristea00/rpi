@@ -1,0 +1,82 @@
+[project]
+name = "rpi"
+version = "0.1.0"
+description = "Installs and configures Alpine Linux on Raspberry Pi 4 and 5 over SSH"
+readme = "README.md"
+requires-python = ">=3.15"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Cristian Cristea" }]
+dependencies = ["pyinfra~=3.12.0"]
+
+[dependency-groups]
+dev = [
+    "pytest~=9.2",
+    "pytest-xdist~=3.8",
+    "ruff~=0.17.8",
+    "ty~=1.5",
+]
+# Apart from the others, because installing shellcheck-py on arm64 Linux and actionlint-py anywhere runs code from packages
+# that uv.lock does not hold.
+shell = ["shellcheck-py~=0.12.0", "shfmt-py>=4.3.0"]
+workflows = ["actionlint-py~=1.7.12", "zizmor~=1.33"]
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv]
+# A release that turns out to be malicious is usually withdrawn within days. For a security update that cannot wait, name
+# the package in exclude-newer-package; Dependabot waits too.
+exclude-newer = "7 days"
+# Checked by hand before this rule. Delete the line after 3 January 2027, when the release is seven days old.
+exclude-newer-package = { pyinfra = "2026-12-28T22:00:00Z" }
+
+[tool.pytest]
+minversion = "9.0"
+testpaths = ["tests/unit"]
+addopts = ["--strict-markers", "--strict-config"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+preview = true
+select = [
+    "A", "ANN", "ARG", "B", "C", "CPY", "D", "DOC", "E", "EM", "F", "FIX", "FURB", "G", "I", "LOG", "N", "PERF",
+    "PIE", "PLC", "PLE", "PLR", "PLW", "PTH", "RET", "RUF", "S", "SIM", "SLF", "UP", "W",
+]
+
+ignore = [
+    # A summary that starts with "Return" already documents the value, as the Google style guide allows.
+    "missing-docstring-returns-section",
+    # Errors raised by a called function are part of the contract too.
+    "extraneous-docstring-exception",
+    # GnuPG has no fixed path: Homebrew and Linux distributions install it in different places.
+    "start-process-with-partial-path",
+    # Commands are always lists of arguments run without a shell, and downloads check for https themselves.
+    "subprocess-without-shell-equals-true",
+    "suspicious-subprocess-import",
+    "suspicious-url-open-usage",
+]
+
+[tool.ruff.lint.flake8-copyright]
+notice-rgx = "Copyright \\(C\\) \\d{4}"
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+from-first = true
+lines-after-imports = 2
+lines-between-types = 1
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, compare with literal values, and name the case instead of documenting it.
+"tests/**" = ["D", "DOC", "assert", "hardcoded-password-argument", "magic-value-comparison", "private-member-access", "undocumented-public-package"]
+
+[tool.ruff.format]
+quote-style = "single"
+docstring-code-format = true

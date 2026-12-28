@@ -1,0 +1,3 @@
+# Lets shellcheck read log.sh, which the scripts load.
+external-sources=true
+source-path=SCRIPTDIR

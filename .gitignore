@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# This installation's hosts. hosts.example.toml is the committed template.
+/hosts.toml
+
+# Downloaded images, VM disks, and pinned host keys.
+/state/
+
+# macOS
+.DS_Store

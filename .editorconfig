@@ -1,0 +1,16 @@
+# Read by shfmt.
+root = true
+
+[*.sh]
+shell_variant = posix
+indent_style = space
+indent_size = 4
+switch_case_indent = true
+space_redirects = true
+
+[src/rpi/deploy/files/**]
+shell_variant = posix
+indent_style = space
+indent_size = 4
+switch_case_indent = true
+space_redirects = true
