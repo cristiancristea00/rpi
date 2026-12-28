@@ -1,0 +1,5 @@
+# Tailscale needs to configure the network, but not to be root.
+command_user="tailscale:tailscale"
+capabilities="^cap_net_admin,cap_net_raw"
+# Do not send logs to Tailscale.
+no_logs_no_support=yes
