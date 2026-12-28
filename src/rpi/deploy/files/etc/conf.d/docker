@@ -1,0 +1,5 @@
+# Keep three log files of 10 MB instead of five of 100 MB.
+LOGPROXY_ROTATION_SIZE=10485760
+LOGPROXY_ROTATED_FILES=3
+# Never publish the ports of containers without the firewall.
+rc_need="host-firewall"

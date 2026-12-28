@@ -7,6 +7,7 @@ from typing import Final
 from pyinfra import config, host
 
 from rpi.deploy.tasks.boot import configure_boot
+from rpi.deploy.tasks.docker import configure_docker
 from rpi.deploy.tasks.firewall import configure_firewall
 from rpi.deploy.tasks.kernel import configure_kernel
 from rpi.deploy.tasks.memory import configure_memory
@@ -39,3 +40,4 @@ configure_network(
 )
 configure_ssh(_SETTINGS.user)
 configure_time(_HOST)
+configure_docker()
