@@ -10,6 +10,7 @@ import pytest
 
 from rpi.algorithms import supported_host_key_types
 from rpi.remote import RemoteError
+from tests.system import require_no_change
 from tests.vm.conftest import SERVICES, Installation
 
 
@@ -19,17 +20,13 @@ _LOG_LINE: Final[re.Pattern[str]] = re.compile(
 
 
 def test_a_second_run_changes_nothing(configured: Installation) -> None:
-    output = configured.rpi('apply')
-
-    # pyinfra marks what it changed with a tick.
-    assert 'Grand total' in output
-    assert '✓' not in output, output
+    require_no_change(configured.rpi('apply'))
 
 
 def test_a_dry_run_shows_what_would_change(configured: Installation) -> None:
     configured.root_shell('echo x > /etc/motd')
 
-    assert r'Write /etc/motd' in configured.rpi('apply', '--dry-run')
+    assert 'would change: Base system: Write /etc/motd\n' in configured.rpi('apply', '--dry-run')
     assert configured.shell('cat /etc/motd') == 'x\n'
 
 
@@ -49,7 +46,7 @@ def test_a_run_repeats_what_an_earlier_one_did_not_finish(configured: Installati
     assert configured.shell('pidof chronyd').strip()
     assert '23' not in configured.root_shell('nft list chain inet host input')
     assert configured.shell('cat /proc/sys/kernel/sysrq').strip() == '0'
-    assert '✓' not in configured.rpi('apply')
+    require_no_change(configured.rpi('apply'))
 
 
 def test_only_tailscale_is_missing(configured: Installation) -> None:

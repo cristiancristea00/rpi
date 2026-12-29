@@ -6,6 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final, final
 
+import re
 import subprocess
 import sys
 import time
@@ -13,7 +14,7 @@ import time
 from rpi.remote import Connection, RemoteError
 
 
-__all__ = ['SERVICES', 'Environment', 'System', 'run_rpi']
+__all__ = ['SERVICES', 'Environment', 'System', 'require_no_change', 'run_rpi']
 
 # What a configured machine runs.
 SERVICES: Final[tuple[str, ...]] = (
@@ -29,6 +30,9 @@ SERVICES: Final[tuple[str, ...]] = (
 
 _COMMAND_TIMEOUT_SECONDS: Final[float] = 1800.0
 _RESTART_SECONDS: Final[float] = 300.0
+_SUMMARY: Final[re.Pattern[str]] = re.compile(
+    r'\[apply\] \S+: \d+ unchanged, (\d+) changed, (\d+) failed, in \d+ s$', re.MULTILINE
+)
 
 
 @final
@@ -101,6 +105,11 @@ class System:
         except BaseException as error:
             # pytest also shows the arguments of the functions below this one, and the password is among them.
             raise error.with_traceback(None) from None
+
+
+def require_no_change(output: str) -> None:
+    """Fail unless `rpi apply` has written into `output` that it changed nothing on any host."""
+    assert set(_SUMMARY.findall(output)) == {('0', '0')}, output
 
 
 def run_rpi(arguments: Sequence[str], environment: Environment) -> str:

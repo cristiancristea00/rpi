@@ -18,7 +18,7 @@ from rpi.quoting import shell
 from rpi.remote import Connection, load_script, log_variables
 from rpi.settings import Board, ConnectorFan, Fan, FanStep, HostSettings
 from tests.hardware.conftest import RaspberryPi
-from tests.system import SERVICES
+from tests.system import SERVICES, require_no_change
 
 
 _LOAD_SECONDS: Final[int] = 600
@@ -130,7 +130,7 @@ def test_it_is_in_the_wanted_state(raspberry_pi: RaspberryPi) -> None:
 
 
 def test_a_second_run_changes_nothing(raspberry_pi: RaspberryPi) -> None:
-    _require_no_change(raspberry_pi)
+    require_no_change(raspberry_pi.apply())
 
 
 def test_the_memory_of_containers_is_limited(raspberry_pi: RaspberryPi) -> None:
@@ -213,7 +213,7 @@ def test_everything_comes_back_after_a_restart(raspberry_pi: RaspberryPi) -> Non
 
     _require_own_drive(raspberry_pi)
     _wait_for_wanted_state(raspberry_pi)
-    _require_no_change(raspberry_pi)
+    require_no_change(raspberry_pi.apply())
 
 
 def _require_own_drive(raspberry_pi: RaspberryPi) -> None:
@@ -222,14 +222,6 @@ def _require_own_drive(raspberry_pi: RaspberryPi) -> None:
 
     assert devices.keys() == {'/', '/boot'}
     assert all(device.startswith(raspberry_pi.host.disk) for device in devices.values()), devices
-
-
-def _require_no_change(raspberry_pi: RaspberryPi) -> None:
-    output: Final[str] = raspberry_pi.apply()
-
-    # pyinfra marks what it changed with a tick.
-    assert 'Grand total' in output
-    assert '✓' not in output, output
 
 
 def _wait_for_wanted_state(raspberry_pi: RaspberryPi) -> None:

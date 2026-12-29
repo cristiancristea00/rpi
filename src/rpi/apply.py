@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Runs pyinfra with this project's inventory and tasks."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from importlib import resources
 from typing import Final, final
 
@@ -42,21 +42,25 @@ def apply(settings: Settings, hosts: Sequence[HostSettings], *, dry_run: bool = 
         dry_run: Show what would change instead of changing it.
 
     Raises:
-        ApplyError: Something failed on at least one host. pyinfra has printed what.
+        ApplyError: Something failed on at least one host. The log says what.
     """
     limit: Final[list[str]] = [*('--limit', host.name) for host in hosts]
+    _LOGGER.info('%s %s', 'Looking for differences on' if dry_run else 'Configuring', _list_labels(hosts))
 
     with resources.as_file(resources.files('rpi') / 'deploy') as directory:
         # In a process of its own, because pyinfra replaces parts of Python's standard library when it starts.
         result: Final[subprocess.CompletedProcess[bytes]] = subprocess.run(
             [
-                # With --yes, pyinfra does not look for changes in advance, and a dry run would show nothing.
-                *(sys.executable, '-m', 'pyinfra', '--dry' if dry_run else '--yes', *limit),
+                # With --json, pyinfra leaves out its own tables and results. With --yes, it does not look for changes
+                # in advance, and a dry run would show nothing.
+                *(sys.executable, '-m', 'rpi.deploy', '--json', '--dry' if dry_run else '--yes', *limit),
                 *(str(directory / 'inventory.py'), str(directory / 'configure.py')),
             ],
             check=False,
             # pyinfra runs a config.py that it finds in the current directory.
             cwd=directory,
+            # The JSON, which has nothing that the log does not say.
+            stdout=subprocess.DEVNULL,
         )
 
     if not dry_run:
@@ -68,18 +72,27 @@ def apply(settings: Settings, hosts: Sequence[HostSettings], *, dry_run: bool = 
         )
 
     if result.returncode != 0:
-        message: Final[str] = f'pyinfra failed with exit code {result.returncode}'
+        message: Final[str] = 'the configuration did not work on every host; the log above says why'
         raise ApplyError(message)
 
 
+def _list_labels(hosts: Collection[HostSettings]) -> str:
+    return ', '.join(host.label for host in hosts)
+
+
 def _finish(connection: Connection, host: HostSettings) -> None:
+    # The run has already reported a host that cannot be reached, and `run` would let ssh write to the terminal again.
+    if (problem := connection.find_problem()) is not None:
+        _LOGGER.warning('The host keys of %s were not updated: %s', host.label, problem)
+        return
+
     try:
         # The run may have created a key of a stronger type.
         record_host_keys(host, connection.run('cat /etc/ssh/ssh_host_*_key.pub\n'))
         _report_bootloader(connection, host)
         _report_restart(connection, host)
     except RemoteError:
-        # pyinfra has failed for this one too, and has said why.
+        # The connection was lost in the meantime, or the installation has no keys.
         _LOGGER.warning('The host keys of %s were not updated', host.label)
 
 

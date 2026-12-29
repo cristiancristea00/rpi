@@ -5,7 +5,9 @@
 from typing import Final
 
 from pyinfra import config, host
+from pyinfra.context import ctx_state
 
+from rpi.deploy.progress import ProgressLog
 from rpi.deploy.tasks.boot import configure_boot
 from rpi.deploy.tasks.bootloader import configure_bootloader
 from rpi.deploy.tasks.docker import configure_docker
@@ -26,6 +28,7 @@ from rpi.settings import HostSettings, Settings
 
 
 config.SUDO = True
+ProgressLog.register(ctx_state.get())
 
 _SETTINGS: Final[Settings] = host.data.settings
 _HOST: Final[HostSettings] = host.data.host_settings

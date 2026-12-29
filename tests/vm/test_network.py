@@ -6,6 +6,7 @@ import time
 
 from rpi.network import render_interfaces
 from rpi.settings import load_settings
+from tests.system import require_no_change
 from tests.vm.conftest import CABLE, SERVICES, Installation
 
 
@@ -44,4 +45,4 @@ def test_everything_comes_back_after_a_restart(configured: Installation) -> None
         configured.root_shell(f'rc-service {service} status')
 
     assert 'chain from_outside' in configured.root_shell('nft list table inet host')
-    assert '✓' not in configured.rpi('apply')
+    require_no_change(configured.rpi('apply'))

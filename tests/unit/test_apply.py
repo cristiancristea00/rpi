@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
+from typing import Final
 
 import subprocess
 
@@ -10,7 +11,7 @@ from rpi import apply as apply_module
 from rpi.apply import ApplyError, apply
 from rpi.installer import user_connection
 from rpi.remote import Connection, RemoteError
-from rpi.settings import Settings
+from rpi.settings import HostSettings, Settings
 
 
 @pytest.fixture(name='commands')
@@ -49,6 +50,11 @@ def test_one_failure_does_not_keep_the_others_from_being_recorded(
         return 'ssh-ed25519 AAAA rpi4\n' if 'ssh_host' in script else ''
 
     monkeypatch.setattr(Connection, 'run', run)
+    monkeypatch.setattr(
+        Connection,
+        'find_problem',
+        lambda connection: 'Operation timed out' if connection.host_name == 'rpi5' else None,
+    )
     (tmp_path / 'rpi4').mkdir()
     commands.append([])
 
@@ -70,7 +76,7 @@ def test_a_boot_order_that_stays_is_reported(
     is_reported: bool,
 ) -> None:
     monkeypatch.setattr(Connection, 'run', lambda _connection, _script: note)
-    host = settings.host('rpi5')
+    host: Final[HostSettings] = settings.host('rpi5')
     apply_module._report_bootloader(user_connection(settings, host), host)
 
     assert ('rpi5 (Raspberry Pi 5) keeps its boot order' in caplog.text) is is_reported
