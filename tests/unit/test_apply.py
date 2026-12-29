@@ -1,15 +1,17 @@
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
+import itertools
 import json
 import logging
 import subprocess
 
 import pytest
 
-from rpi import apply as apply_module
+from rpi import apply as apply_module, cli
 from rpi.apply import ApplyError, apply
 from rpi.installer import user_connection
 from rpi.remote import Connection, RemoteError
@@ -39,6 +41,16 @@ def test_a_dry_run_looks_for_changes(settings: Settings, commands: list[list[str
     # pyinfra skips that with --yes.
     assert '--dry' in commands[0]
     assert '--yes' not in commands[0]
+
+
+@pytest.mark.parametrize('names', [['rpi5'], ['rpi4'], ['rpi5', 'rpi4']])
+def test_pyinfra_configures_only_the_hosts_that_are_switched_on(
+    switch_on: Callable[..., Settings], commands: list[list[str]], monkeypatch: pytest.MonkeyPatch, names: list[str]
+) -> None:
+    monkeypatch.setattr(cli, 'load_settings', lambda _path: switch_on(*names))
+
+    assert cli.main(['apply', '--dry-run']) == 0
+    assert [value for option, value in itertools.pairwise(commands[0]) if option == '--limit'] == names
 
 
 def test_one_failure_does_not_keep_the_others_from_being_recorded(

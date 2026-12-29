@@ -290,6 +290,7 @@ def test_the_device_tree_of_alpine_knows_the_fans(
 ) -> None:
     host = HostSettings(
         name='test',
+        enabled=True,
         address='test',
         port=22,
         board=board,

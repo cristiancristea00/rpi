@@ -63,11 +63,15 @@ def fixture_start(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path:
     return start
 
 
-def test_a_plain_ssh_knows_every_address(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+# Also those of a host that is switched off, which does no harm and keeps its name in use.
+@pytest.mark.parametrize('names', [['rpi5'], ['rpi4'], ['rpi5', 'rpi4']])
+def test_a_plain_ssh_knows_every_address(
+    switch_on: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, names: list[str]
+) -> None:
     file: Final[Path] = tmp_path / 'ssh_config'
     monkeypatch.setattr(installer, 'host_state_directory', lambda name: tmp_path / name)
     monkeypatch.setattr(installer, 'SSH_CONFIGURATION_FILE', file)
-    installer.write_ssh_configuration(settings)
+    installer.write_ssh_configuration(switch_on(*names))
 
     for typed, address, name in (
         ('rpi5', '192.168.1.50', 'rpi5'),

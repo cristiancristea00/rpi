@@ -172,6 +172,8 @@ class HostSettings:
     """One Raspberry Pi."""
 
     name: Final[str]
+    # No command does anything with a machine that is switched off.
+    enabled: Final[bool]
     address: Final[str]
     port: Final[int]
     board: Final[Board]
@@ -216,6 +218,11 @@ class Settings:
     dotfiles: Final[DotfilesSettings | None]
     hosts: Final[tuple[HostSettings, ...]]
 
+    @property
+    def enabled_hosts(self) -> tuple[HostSettings, ...]:
+        """The hosts that are switched on, of which there is at least one."""
+        return tuple(host for host in self.hosts if host.enabled)
+
     def short_label(self, host: HostSettings) -> str:
         """Return the model of `host`, followed by its name only if another host has the same model."""
         is_unique: Final[bool] = sum(other.board is host.board for other in self.hosts) == 1
@@ -223,17 +230,21 @@ class Settings:
         return host.board.model if is_unique else host.label
 
     def host(self, name: str) -> HostSettings:
-        """Return the host called `name`.
+        """Return the host called `name`, to do something with it.
 
         Raises:
-            SettingsError: No host has that name.
+            SettingsError: No host has that name, or it is switched off.
         """
         for host in self.hosts:
             if host.name == name:
+                if not host.enabled:
+                    message = f'{host.label} is switched off; set enabled = true for it in hosts.toml'
+                    raise SettingsError(message)
+
                 return host
 
         known: Final[str] = ', '.join(host.name for host in self.hosts)
-        message: Final[str] = f'There is no host called {name!r}; hosts.toml has: {known}'
+        message = f'There is no host called {name!r}; hosts.toml has: {known}'
         raise SettingsError(message)
 
 
@@ -498,12 +509,17 @@ def _parse_hosts(table: _Table, *, site: SiteSettings) -> tuple[HostSettings, ..
     names: Final[tuple[str, ...]] = table.keys()
 
     if not names:
-        message: Final[str] = 'hosts must describe at least one Raspberry Pi'
+        message = 'hosts must describe at least one Raspberry Pi'
         raise SettingsError(message)
 
     hosts: Final[tuple[HostSettings, ...]] = tuple(
         _parse_host(table.take_table(name), name=name, site=site) for name in names
     )
+
+    if not any(host.enabled for host in hosts):
+        message = 'every host has enabled = false; at least one must be switched on'
+        raise SettingsError(message)
+
     _require_different_addresses(hosts)
 
     return hosts
@@ -534,6 +550,7 @@ def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings
 
     host: Final[HostSettings] = HostSettings(
         name=name,
+        enabled=table.take('enabled', bool, default=True),
         address=table.take_text('address', form=_ADDRESS, expected='a host name or an IP address'),
         port=table.take('port', int, default=_SSH_PORT),
         board=board,

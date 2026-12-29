@@ -21,6 +21,7 @@ lazy from rpi.inspection import check, measure
 lazy from rpi.installer import Target, install
 lazy from rpi.keychain import (
     WIFI_PASSPHRASE,
+    has_secret,
     read_secret,
     user_password,
 )
@@ -71,7 +72,7 @@ def _build_parser() -> argparse.ArgumentParser:
         'secrets', help='store the passwords and keys in the macOS Keychain, or replace them'
     )
     secrets.add_argument(
-        'hosts', nargs='*', help='names from `hosts.toml`, to ask only for theirs; all of them and the Wi-Fi by default'
+        'hosts', nargs='*', help='names from `hosts.toml`, to ask only for theirs; by default, all that are switched on'
     )
     secrets.set_defaults(run=_run_secrets)
 
@@ -100,7 +101,7 @@ def _build_parser() -> argparse.ArgumentParser:
     apply_command: Final[argparse.ArgumentParser] = commands.add_parser(
         'apply', help='configure the installed Raspberry Pis; safe to repeat'
     )
-    apply_command.add_argument('hosts', nargs='*', help='names from `hosts.toml`; all of them by default')
+    apply_command.add_argument('hosts', nargs='*', help='names from `hosts.toml`; by default, all that are switched on')
     apply_command.add_argument('--dry-run', action='store_true', help='only show which files would change')
     apply_command.set_defaults(run=_run_apply)
 
@@ -109,7 +110,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ('measure', _run_measure, 'show how much memory they use, and for what'),
     ):
         command = commands.add_parser(name, help=text)
-        command.add_argument('hosts', nargs='*', help='names from `hosts.toml`; all of them by default')
+        command.add_argument('hosts', nargs='*', help='names from `hosts.toml`; by default, all that are switched on')
         command.set_defaults(run=run)
 
     return parser
@@ -117,7 +118,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _run_secrets(options: argparse.Namespace) -> None:
     settings: Final[Settings] = load_settings(HOSTS_FILE)
-    enter_secrets(settings, _select_hosts(settings, options.hosts), with_wifi=not options.hosts)
+    hosts: Final[tuple[HostSettings, ...]] = _select_hosts(settings, options.hosts)
+    uses_wifi: Final[bool] = any(host.wifi for host in hosts)
+    # The hosts share the passphrase, so one that is named needs it only if there is none yet.
+    enter_secrets(settings, hosts, with_wifi=uses_wifi and not (options.hosts and has_secret(WIFI_PASSPHRASE)))
 
 
 def _run_image(_options: argparse.Namespace) -> None:
@@ -224,4 +228,11 @@ def _run_for_each(hosts: Sequence[HostSettings], action: Callable[[HostSettings]
 
 
 def _select_hosts(settings: Settings, names: Sequence[str]) -> tuple[HostSettings, ...]:
-    return tuple(settings.host(name) for name in names) or settings.hosts
+    if names:
+        return tuple(settings.host(name) for name in names)
+
+    for host in settings.hosts:
+        if not host.enabled:
+            _LOGGER.info('Leaving out %s, because hosts.toml has enabled = false for it', host.label)
+
+    return settings.enabled_hosts

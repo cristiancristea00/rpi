@@ -67,6 +67,7 @@ def test_optional_settings_have_defaults() -> None:
     assert settings.user.identity_file is None
     assert (host.port, host.container_ports, host.wifi, host.clock_battery) == (22, (), False, False)
     assert host.fan is None
+    assert host.enabled
 
 
 def test_paths_expand_the_home_directory() -> None:
@@ -91,6 +92,8 @@ def test_paths_expand_the_home_directory() -> None:
         ('/dev/sda', '/dev/sda1', 'hosts.rpi4.disk must be a whole disk'),
         ('/dev/sda', '/dev/nvme0n1', 'hosts.rpi4.disk is an NVMe drive'),
         ('"odd"', '"odd"\nwifi = true', 'hosts.rpi4.wifi is on'),
+        ('"odd"', '"odd"\nenabled = false', 'every host has enabled = false; at least one must be switched on'),
+        ('"odd"', '"odd"\nenabled = "no"', 'hosts.rpi4.enabled must be a boolean'),
         ('"odd"', '"odd"\nwifi = 1', 'hosts.rpi4.wifi must be a boolean'),
         ('"odd"', '"odd"\nwifi_address = "192.168.1.5"', 'hosts.rpi4.wifi_address needs wifi = true'),
         ('"odd"', '"odd"\nwifi_address = "rpi4-wifi"', "wifi_address must be an IPv4 address, not 'rpi4-wifi'"),
@@ -119,6 +122,19 @@ def test_a_wrong_value_is_reported_by_name(old: str, new: str, message: str) -> 
 def test_an_unknown_host_lists_the_known_ones(settings: Settings) -> None:
     with pytest.raises(SettingsError, match=r"no host called 'rpi3'; hosts.toml has: rpi5, rpi4"):
         settings.host('rpi3')
+
+
+def test_a_host_can_be_switched_off() -> None:
+    settings: Final[Settings] = parse_settings(
+        f'{_VALID}enabled = false\n{_VALID[_VALID.index("[hosts") :].replace("rpi4", "rpi5").replace("1.4", "1.5")}'
+    )
+
+    assert [host.name for host in settings.hosts] == ['rpi4', 'rpi5']
+    assert [host.name for host in settings.enabled_hosts] == ['rpi5']
+    assert settings.host('rpi5').enabled
+
+    with pytest.raises(SettingsError, match=r'^Raspberry Pi 4 \(rpi4\) is switched off; set enabled = true for it'):
+        settings.host('rpi4')
 
 
 def test_a_missing_file_says_what_to_copy(tmp_path: Path) -> None:
