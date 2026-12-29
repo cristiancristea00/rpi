@@ -10,5 +10,8 @@ __pycache__/
 # Downloaded images, VM disks, and pinned host keys.
 /state/
 
+# What pyinfra writes into the directory of its files when a run crashes.
+pyinfra-debug.log
+
 # macOS
 .DS_Store

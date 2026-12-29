@@ -132,29 +132,48 @@ def test_a_run_repairs_a_broken_resolver(configured: Installation) -> None:
     assert 'Name:' in _look_up(configured, 'alpinelinux.org')
 
 
-def test_a_resolver_that_stays_broken_is_reported(configured: Installation) -> None:
-    # As a new version that does not accept the configuration.
+@pytest.fixture(name='_broken')
+def fixture_broken(configured: Installation) -> Iterator[None]:
+    """Replaces CoreDNS as by a version that does not accept the configuration."""
     configured.root_shell(r"""
-        mv /usr/bin/coredns /root/coredns
-        printf '#!/bin/sh\nexit 1\n' > /usr/bin/coredns
-        chmod 755 /usr/bin/coredns
+        cp -p /usr/bin/coredns /root/coredns
+        printf '#!/bin/sh\nexit 1\n' > /root/broken
+        chmod 755 /root/broken
+        mv /root/broken /usr/bin/coredns
         rc-service coredns restart
     """)
+    yield
+    configured.root_shell('cp -p /root/coredns /root/repaired; mv /root/repaired /usr/bin/coredns')
+    configured.rpi('apply')
 
-    try:
-        with pytest.raises(subprocess.CalledProcessError) as error:
-            configured.rpi('apply')
-
-        assert 'Failed: Names: Wait until the resolver answers' in error.value.stdout
-        assert '[WARNING] [apply] Virtual machine (vm) looks names up without encryption' in error.value.stdout
-        # So the next run can still install packages.
-        assert configured.shell('cat /etc/resolv.conf') == render_replacement()
-        assert configured.shell('getent hosts alpinelinux.org')
-    finally:
-        configured.root_shell('mv /root/coredns /usr/bin/coredns; rc-service coredns restart')
-
-    assert 'without encryption' not in configured.rpi('apply')
     assert configured.shell('cat /etc/resolv.conf') == USES_RESOLVER
+
+
+@pytest.mark.usefixtures('_broken')
+def test_a_run_waits_for_a_resolver_that_is_slow(configured: Installation) -> None:
+    # Later than the run comes to the resolver, and before it gives up.
+    configured.root_shell("""
+        (sleep 45; cp -p /root/coredns /root/late; mv /root/late /usr/bin/coredns) > /dev/null 2>&1 &
+    """)
+    output = configured.rpi('apply')
+
+    assert 'Changed    Names: Wait until the resolver answers' in output
+    assert 'without encryption' not in output
+    assert configured.shell('cat /etc/resolv.conf') == USES_RESOLVER
+
+
+@pytest.mark.usefixtures('_broken')
+def test_a_resolver_that_stays_broken_is_reported(configured: Installation) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        configured.rpi('apply')
+
+    # Because of the resolver, and not because of a mistake in the step itself.
+    assert 'Traceback' not in error.value.stdout
+    assert 'Failed: Names: Wait until the resolver answers' in error.value.stdout
+    assert '[WARNING] [apply] Virtual machine (vm) looks names up without encryption' in error.value.stdout
+    # So the next run can still install packages.
+    assert configured.shell('cat /etc/resolv.conf') == render_replacement()
+    assert configured.shell('getent hosts alpinelinux.org')
 
 
 def test_a_run_without_the_internet_changes_nothing(configured: Installation) -> None:

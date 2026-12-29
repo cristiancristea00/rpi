@@ -79,7 +79,7 @@ def _wait_for_resolver() -> Generator[str]:
         case _State.Offline if _uses_resolver():
             host.noop('no server can be reached')
         case _:
-            yield shell(t"timeout 60 sh -c 'until nslookup {_NAME} {HOST_RESOLVER}; do sleep 1; done'")
+            yield shell(t'timeout 60 sh -c \'until nslookup "$1" "$2"; do sleep 1; done\' - {_NAME} {HOST_RESOLVER}')
 
 
 def _uses_resolver() -> bool:
