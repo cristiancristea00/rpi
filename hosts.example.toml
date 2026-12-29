@@ -59,8 +59,14 @@ container_ports = [80, 443]
 # Pis different ones, so that a bad kernel cannot reach both in one night.
 kernel_nights = "even"
 
-# Whether this Raspberry Pi joins the network in site.wifi.
+# Whether this Raspberry Pi joins the network in site.wifi, and the address that
+# you have reserved for it there. "rpi check" compares it, and "ssh" knows it.
 wifi = true
+wifi_address = "192.168.1.51"
+
+# The address that you give it in the admin console of Tailscale, for the same
+# two purposes. Leave it out to keep the one that Tailscale chooses.
+tailscale_address = "100.64.0.5"
 
 # Whether Raspberry Pi's own battery is connected to the clock of a Raspberry Pi
 # 5. This also charges it, so leave it off for a battery that is not rechargeable.

@@ -15,6 +15,7 @@ from typing import Final, TypeIs, final
 import base64
 import binascii
 import enum
+import ipaddress
 import re
 import tomllib
 import zoneinfo
@@ -180,11 +181,19 @@ class HostSettings:
     clock_battery: Final[bool]
     wifi: Final[bool]
     fan: Final[Fan | None]
+    # The ones that the router and Tailscale are expected to give to it, besides `address`.
+    wifi_address: Final[str | None]
+    tailscale_address: Final[str | None]
 
     @property
     def label(self) -> str:
         """The name for messages, which says what kind of machine it is."""
         return f'{self.name} ({self.board.model})'
+
+    @property
+    def other_addresses(self) -> tuple[str, ...]:
+        """The addresses besides the one that this project connects to."""
+        return tuple(address for address in (self.wifi_address, self.tailscale_address) if address is not None)
 
     @property
     def boots_from_nvme(self) -> bool:
@@ -480,7 +489,25 @@ def _parse_hosts(table: _Table, *, site: SiteSettings) -> tuple[HostSettings, ..
         message: Final[str] = 'hosts must describe at least one Raspberry Pi'
         raise SettingsError(message)
 
-    return tuple(_parse_host(table.take_table(name), name=name, site=site) for name in names)
+    hosts: Final[tuple[HostSettings, ...]] = tuple(
+        _parse_host(table.take_table(name), name=name, site=site) for name in names
+    )
+    _require_different_addresses(hosts)
+
+    return hosts
+
+
+def _require_different_addresses(hosts: Iterable[HostSettings]) -> None:
+    # `ssh` would use the host keys of the first host for every other one with the same address.
+    owners: Final[dict[str, str]] = {}
+
+    for host in hosts:
+        for address in (host.address, *host.other_addresses):
+            if address in owners:
+                message = f'hosts.{host.name} has the address {address}, which hosts.{owners[address]} has already'
+                raise SettingsError(message)
+
+            owners[address] = host.name
 
 
 def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings:
@@ -504,11 +531,17 @@ def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings
         clock_battery=table.take('clock_battery', bool, default=False),
         wifi=table.take('wifi', bool, default=False),
         fan=None if fan_table is None else _parse_fan(fan_table, board=board),
+        wifi_address=_take_ipv4_address(table, 'wifi_address'),
+        tailscale_address=_take_ipv4_address(table, 'tailscale_address'),
     )
     _require_all((host.port,), _is_port, name=table.name_of('port'), expected='a port number')
 
     if host.wifi and site.wifi is None:
         message = f'{table.name_of("wifi")} is on, but site.wifi does not describe the network'
+        raise SettingsError(message)
+
+    if host.wifi_address is not None and not host.wifi:
+        message = f'{table.name_of("wifi_address")} needs wifi = true'
         raise SettingsError(message)
 
     if host.boots_from_nvme and host.board is Board.Rpi4:
@@ -518,6 +551,20 @@ def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings
     table.finish()
 
     return host
+
+
+def _take_ipv4_address(table: _Table, key: str) -> str | None:
+    # Not a name, because `rpi check` compares it with what the interface has.
+    value: Final[str] = table.take(key, str, default='')
+
+    if not value:
+        return None
+
+    try:
+        return str(ipaddress.IPv4Address(value))
+    except ipaddress.AddressValueError:
+        message: Final[str] = f'{table.name_of(key)} must be an IPv4 address, not {value!r}'
+        raise SettingsError(message) from None
 
 
 def _parse_fan(table: _Table, *, board: Board) -> Fan:

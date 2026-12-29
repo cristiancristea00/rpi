@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Final
 
 import copy
+import subprocess
 
 import pytest
 
@@ -40,6 +41,7 @@ class _DriveErasedError(Exception):
 def fixture_start(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[..., Target]:
     monkeypatch.setattr(installer, 'host_state_directory', lambda _name: tmp_path)
     (tmp_path / 'installer_known_hosts').write_text('')
+    monkeypatch.setattr('rpi.installer.SSH_CONFIGURATION_FILE', tmp_path / 'ssh_config')
     monkeypatch.setattr('rpi.installer.installer_known_hosts', lambda _host: tmp_path / 'installer_known_hosts')
     monkeypatch.setattr(Connection, 'find_problem', lambda _connection: None)
 
@@ -59,6 +61,25 @@ def fixture_start(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path:
         return seen[0]
 
     return start
+
+
+def test_a_plain_ssh_knows_every_address(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    file: Final[Path] = tmp_path / 'ssh_config'
+    monkeypatch.setattr(installer, 'host_state_directory', lambda name: tmp_path / name)
+    monkeypatch.setattr(installer, 'SSH_CONFIGURATION_FILE', file)
+    installer.write_ssh_configuration(settings)
+
+    for typed, address, name in (
+        ('rpi5', '192.168.1.50', 'rpi5'),
+        ('192.168.1.50', '192.168.1.50', 'rpi5'),
+        ('192.168.1.51', '192.168.1.51', 'rpi5'),
+        ('100.64.0.5', '100.64.0.5', 'rpi5'),
+        ('192.168.1.40', '192.168.1.40', 'rpi4'),
+    ):
+        result = subprocess.run(['ssh', '-G', '-F', str(file), typed], capture_output=True, check=True, text=True)
+
+        for line in (f'hostname {address}', f'hostkeyalias {name}', 'user alice', 'stricthostkeychecking true'):
+            assert line in result.stdout.splitlines(), typed
 
 
 def test_the_user_sees_what_will_be_erased(start: Callable[..., Target], host: HostSettings) -> None:

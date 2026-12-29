@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, final
 
+import copy
 import logging
 import time
 
@@ -16,13 +17,21 @@ from rpi.bootloader import Bootloader, Judgement, Verdict, judge_drive
 from rpi.errors import RpiError
 from rpi.host_keys import render_known_hosts
 from rpi.medium import installer_known_hosts
-from rpi.paths import host_state_directory
-from rpi.remote import Connection, load_script, log_variables
+from rpi.paths import SSH_CONFIGURATION_FILE, host_state_directory
+from rpi.remote import Connection, load_script, log_variables, render_ssh_configuration
 from rpi.settings import Board, HostSettings, Settings
 from rpi.ssh_server import render_installed_configuration
 
 
-__all__ = ['InstallationError', 'Target', 'TargetHandler', 'install', 'record_host_keys', 'user_connection']
+__all__ = [
+    'InstallationError',
+    'Target',
+    'TargetHandler',
+    'install',
+    'record_host_keys',
+    'user_connection',
+    'write_ssh_configuration',
+]
 
 _LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 
@@ -98,6 +107,19 @@ def record_host_keys(host: HostSettings, public_keys: str) -> None:
     new.replace(file)
 
 
+def write_ssh_configuration(settings: Settings) -> None:
+    """Write the file with which a plain `ssh` to the name or any address of a host connects like this project does."""
+    connections: Final[dict[str, Connection]] = {}
+
+    for host in settings.hosts:
+        connection = user_connection(settings, host)
+        # The address may be the name itself.
+        connections[' '.join(dict.fromkeys((host.name, host.address)))] = connection
+        connections.update((address, copy.replace(connection, address=address)) for address in host.other_addresses)
+
+    SSH_CONFIGURATION_FILE.write_text(render_ssh_configuration(connections))
+
+
 def install(
     settings: Settings,
     host: HostSettings,
@@ -160,6 +182,7 @@ def install(
 
     # The first login to the new system is verified too, because its keys arrive from the installer.
     record_host_keys(host, public_keys)
+    write_ssh_configuration(settings)
     before_restart(target)
     _LOGGER.info('Restarting %s', host.label)
     # In the background, so that the connection ends normally before the network goes away.

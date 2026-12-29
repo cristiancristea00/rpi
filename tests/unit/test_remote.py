@@ -72,7 +72,7 @@ def test_the_address_of_the_tool_wins_over_the_configuration_of_the_user(
     connection: Connection, tmp_path: Path
 ) -> None:
     file = tmp_path / 'ssh_config'
-    file.write_text(render_ssh_configuration([connection]))
+    file.write_text(render_ssh_configuration({'rpi5': connection}))
     moved = copy.replace(connection, address='rpi5')
     ssh, *arguments = moved.command('true')
     result = subprocess.run([ssh, '-G', '-F', str(file), *arguments], capture_output=True, check=True, text=True)
@@ -95,7 +95,7 @@ def test_a_path_may_have_any_character(connection: Connection, tmp_path: Path) -
 def test_the_ssh_configuration_is_one_that_ssh_understands(connection: Connection, tmp_path: Path) -> None:
     connection.known_hosts.write_text('rpi5 ssh-ed25519 AAAA\n')
     file = tmp_path / 'ssh_config'
-    file.write_text(render_ssh_configuration([connection]))
+    file.write_text(render_ssh_configuration({'rpi5': connection}))
     result = subprocess.run(['ssh', '-G', '-F', str(file), 'rpi5'], capture_output=True, check=True, text=True)
     settings = dict(line.split(' ', maxsplit=1) for line in result.stdout.splitlines() if ' ' in line)
 

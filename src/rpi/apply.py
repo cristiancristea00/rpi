@@ -12,10 +12,9 @@ import sys
 
 from rpi.bootloader import Attempt
 from rpi.errors import RpiError
-from rpi.installer import record_host_keys, user_connection
-from rpi.paths import SSH_CONFIGURATION_FILE
+from rpi.installer import record_host_keys, user_connection, write_ssh_configuration
 from rpi.quoting import shell
-from rpi.remote import Connection, RemoteError, render_ssh_configuration
+from rpi.remote import Connection, RemoteError
 from rpi.settings import HostSettings, Settings
 
 
@@ -67,9 +66,7 @@ def apply(settings: Settings, hosts: Sequence[HostSettings], *, dry_run: bool = 
         for host in hosts:
             _finish(user_connection(settings, host), host)
 
-        SSH_CONFIGURATION_FILE.write_text(
-            render_ssh_configuration(user_connection(settings, host) for host in settings.hosts)
-        )
+        write_ssh_configuration(settings)
 
     if result.returncode != 0:
         message: Final[str] = 'the configuration did not work on every host; the log above says why'

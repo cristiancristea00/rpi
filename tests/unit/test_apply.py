@@ -25,7 +25,7 @@ def fixture_commands(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[li
 
     monkeypatch.setattr(subprocess, 'run', run)
     monkeypatch.setattr('rpi.installer.host_state_directory', lambda name: tmp_path / name)
-    monkeypatch.setattr(apply_module, 'SSH_CONFIGURATION_FILE', tmp_path / 'ssh_config')
+    monkeypatch.setattr('rpi.installer.SSH_CONFIGURATION_FILE', tmp_path / 'ssh_config')
     monkeypatch.setattr(Connection, 'options', lambda connection: {'HostName': connection.address})
 
     return commands

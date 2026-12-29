@@ -6,7 +6,7 @@ Every connection is checked against a file of known hosts that belongs to this p
 nor a question at the terminal decides whom to trust.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
 from importlib.resources.abc import Traversable
@@ -191,12 +191,16 @@ class Connection:
         return tuple(key_type for key_type in supported if f' {key_type} ' in recorded) or supported
 
 
-def render_ssh_configuration(connections: Iterable[Connection]) -> str:
-    """Return a configuration with which a plain `ssh <name>` connects like this project does."""
-    lines: Final[list[str]] = ['# Written by "rpi apply". Changes are lost.\n']
+def render_ssh_configuration(connections: Mapping[str, Connection]) -> str:
+    """Return a configuration with which a plain `ssh` connects like this project does.
 
-    for connection in connections:
-        lines.append(f'\nHost {connection.host_name}\n')
+    Args:
+        connections: How to connect, by what is typed after `ssh`: a name, an address, or several of them with spaces.
+    """
+    lines: Final[list[str]] = ['# Written by "rpi install" and "rpi apply". Changes are lost.\n']
+
+    for patterns, connection in connections.items():
+        lines.append(f'\nHost {patterns}\n')
         lines.extend(f'    {name} {value}\n' for name, value in connection.options().items())
 
     return ''.join(lines)
