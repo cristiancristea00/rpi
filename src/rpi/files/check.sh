@@ -87,11 +87,18 @@ docker_has_no_warnings() {
     ! echo "$information" | grep WARNING
 }
 
+# Servers that do not sign the time count only while no other one answers. Anyone
+# on the way could replace what they say.
 time_is_authenticated() {
+    local server
+
+    # After a start, it takes a moment to choose one.
+    chronyc waitsync 12 0 0 5 > /dev/null
     chronyc -N tracking | sed -n 's/^Reference ID.*(\(.*\))/\1/p
         s/^System time *: \([0-9.]*\) seconds.*/off by \1 s/p'
-    chronyc -N authdata | awk '$2 == "NTS" && $3 > 0 { found = 1 }
-        END { exit !found }'
+    server=$(chronyc -c -N sources | awk -F , '$2 == "*" { print $3 }')
+    chronyc -c -N authdata | awk -F , -v server="$server" \
+        '$1 == server && $2 == "NTS" { found = 1 } END { exit !found }'
 }
 
 tailscale_state() {
@@ -124,12 +131,13 @@ tailscale_has_address() {
     tailscale ip -4 | grep -qxF "$tailscale_address"
 }
 
-# Every program asks the resolver of this machine, and that one asks servers that
-# do not find the name with which Cloudflare tests its filter.
+# Every program asks the resolver of this machine. Cloudflare does not find this
+# name, which is made for testing its filter. Quad9 does, so this check also fails
+# while Cloudflare cannot be reached.
 malware_is_blocked() {
     local answer
 
-    grep -v '^#' /etc/resolv.conf
+    sed -n 's/^nameserver //p' /etc/resolv.conf
     answer=$(nslookup -type=a malware.testcategory.com 127.0.0.1 |
         sed -n '/^Name/,$ s/^Address: //p')
     echo "answers ${answer:-nothing}"

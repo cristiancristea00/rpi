@@ -9,7 +9,8 @@ from pyinfra.api import deploy
 from pyinfra.facts.files import Link
 from pyinfra.operations import server
 
-from rpi.deploy.common import install_file, run_service
+from rpi.clock import render_chrony_configuration
+from rpi.deploy.common import install_text, run_service
 from rpi.quoting import shell
 from rpi.settings import HostSettings
 
@@ -22,7 +23,7 @@ _CONFIGURATION: Final[str] = '/etc/chrony/chrony.conf'
 @deploy('Time')
 def configure_time(settings: HostSettings) -> None:
     """Get the time from servers that prove who they are, and remember it while the power is off."""
-    install_file(_CONFIGURATION)
+    install_text(_CONFIGURATION, render_chrony_configuration())
     run_service('chronyd', _CONFIGURATION)
 
     # Both services set the clock when they start, from what was saved before, so the right time is saved first. Without

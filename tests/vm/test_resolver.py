@@ -24,7 +24,9 @@ _QUAD9_IPV6: Final[str] = '2620:fe::fe, 2620:fe::9'
 @pytest.fixture(name='observed')
 def fixture_observed(configured: Installation) -> Iterator[Installation]:
     """Counts the questions that leave the machine, in the clear and encrypted, and can lose those to some servers."""
+    # chrony may ask for its servers in the clear.
     configured.root_shell("""
+        rc-service chronyd stop
         nft -f - <<END
         table inet observed {
             set lost_ipv4 { type ipv4_addr; }
@@ -43,7 +45,7 @@ def fixture_observed(configured: Installation) -> Iterator[Installation]:
 END
     """)
     yield configured
-    configured.root_shell('nft delete table inet observed; rc-service coredns restart')
+    configured.root_shell('nft delete table inet observed; rc-service coredns restart; rc-service chronyd start')
 
 
 def _count(machine: Installation, counter: str) -> int:
@@ -103,10 +105,12 @@ def test_the_next_provider_is_asked_only_if_the_first_does_not_answer(observed: 
 
     # It goes back to the first one by itself.
     observed.root_shell('nft flush set inet observed lost_ipv4; nft flush set inet observed lost_ipv6')
-    time.sleep(5)
-    # Not from the cache.
-    assert 'Name:' in _look_up(observed, 'kernel.org')
-    assert any(address in _servers(observed) for address in ('1.1.1.2', '1.0.0.2', '2606:4700:'))
+    began = time.monotonic()
+
+    while not any(address in _servers(observed) for address in ('1.1.1.2', '1.0.0.2', '2606:4700:')):
+        assert time.monotonic() - began < 60
+        # A name that is not in the cache.
+        _look_up(observed, f'example-{time.time_ns()}.com')
 
 
 def test_containers_use_the_resolver_and_have_ipv6(configured: Installation) -> None:

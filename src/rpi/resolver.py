@@ -4,6 +4,8 @@
 
 from typing import Final, NamedTuple, final
 
+from rpi.clock import TIME_SERVERS
+
 
 __all__ = ['CONTAINER_RESOLVER', 'HOST_RESOLVER', 'render_corefile']
 
@@ -42,6 +44,16 @@ _PROVIDERS: Final[tuple[_Provider, ...]] = (
         addresses=('2001:4860:4860::8888', '8.8.8.8', '2001:4860:4860::8844', '8.8.4.4'),
     ),
 )
+# For the names of the time servers only. The last three are asked in the clear. The list is short, and has only one
+# address before them that can be slow to fail, so that a question reaches them in time.
+_SERVERS_FOR_TIME: Final[tuple[str, ...]] = (
+    'tls://2606:4700:4700::1112%security.cloudflare-dns.com',
+    'tls://1.1.1.2%security.cloudflare-dns.com',
+    'tls://9.9.9.9%dns.quad9.net',
+    '1.1.1.2',
+    '9.9.9.9',
+    '2606:4700:4700::1112',
+)
 
 
 def render_corefile() -> str:
@@ -52,6 +64,16 @@ def render_corefile() -> str:
 
     return f"""\
 # Written by "rpi apply". Changes are lost.
+
+# How to choose a server. One that does not answer is left out until it does.
+(order) {{
+    policy sequential
+    read_timeout 1s
+    # Leave a server out after two failed checks, which take about five seconds.
+    max_fails 1
+    # Without this, CoreDNS would choose at random when none answers.
+    failfast_all_unhealthy_upstreams
+}}
 
 # The machines in Tailscale. Containers do not get to know them.
 ts.net {{
@@ -68,14 +90,21 @@ ts.net {{
         # An old answer is better than none, but only if no server has a new one.
         serve_stale 1h verify
     }}
-    # Encrypted, and in this order. A server that does not answer is left out until it does.
+    # Encrypted, and in this order.
     forward . {servers} {{
-        policy sequential
-        read_timeout 1s
-        # Leave a server out after two failed checks, which take about five seconds.
-        max_fails 1
-        # Without this, CoreDNS would choose at random when none answers.
-        failfast_all_unhealthy_upstreams
+        import order
+    }}
+}}
+
+# The time servers have to be found also with a wrong date, with which no certificate
+# seems valid. So if no encrypted server can be used, the last ones here are asked in
+# the clear. Who changes their answers still cannot sign the time.
+{' '.join(TIME_SERVERS)} {{
+    bind {HOST_RESOLVER}
+    errors
+    cache
+    forward . {' '.join(_SERVERS_FOR_TIME)} {{
+        import order
     }}
 }}
 """

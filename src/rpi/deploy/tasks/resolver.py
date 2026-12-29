@@ -23,7 +23,6 @@ _SYSTEM_CONFIGURATION: Final[str] = '/etc/resolv.conf'
 @deploy('Names')
 def configure_resolver() -> None:
     """Look up names with encrypted questions to servers that block malware."""
-    install_file('/etc/hosts')
     # The interfaces have it from the next start on.
     run_after_change(
         'Give the resolver an address for containers',

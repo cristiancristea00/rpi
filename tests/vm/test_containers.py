@@ -6,6 +6,7 @@ import urllib.request
 
 import pytest
 
+from rpi.resolver import CONTAINER_RESOLVER
 from tests.vm.conftest import CLOSED_PORT, OPEN_PORT, SSH_PORT, Installation
 
 
@@ -69,6 +70,21 @@ def test_containers_cannot_reach_the_ssh_server(configured: Installation) -> Non
         f'docker run --rm --env gateway={gateway} busybox '
         'sh -c \'ping -c 1 "$gateway"; nc -w 10 "$gateway" 22 < /dev/null || true\''
     )
+    assert '1 packets received' in output
+    assert 'SSH-2.0' not in output
+
+
+def test_containers_reach_only_names_on_the_resolver(configured: Installation) -> None:
+    # The SSH server listens at every address of the machine, so it would answer here too.
+    assert 'SSH-2.0' in configured.root_shell(f'nc -w 10 {CONTAINER_RESOLVER} 22 < /dev/null')
+
+    gateway = "$(ip -6 -o addr show docker0 scope global | sed -n 's|.* inet6 \\([^/]*\\)/.*|\\1|p' | head -n 1)"
+    output = configured.root_shell(
+        f'docker run --rm --env gateway={gateway} busybox '
+        f'sh -c \'nslookup alpinelinux.org; ping -6 -c 1 "$gateway"; '
+        f'for address in {CONTAINER_RESOLVER} "$gateway"; do nc -w 5 "$address" 22 < /dev/null; done; true\''
+    )
+    assert 'Name:' in output
     assert '1 packets received' in output
     assert 'SSH-2.0' not in output
 
