@@ -86,7 +86,7 @@ def test_pcie_is_on_only_for_an_nvme_drive(settings: Settings) -> None:
             PoeFan(temperatures=(40, 50, 60, 70)),
             [
                 f'dtparam=poe_fan_temp{level}={temperature}'
-                for level, temperature in enumerate((40000, 50000, 60000, 70000))
+                for level, temperature in enumerate((40_000, 50_000, 60_000, 70_000))
             ],
             [],
         ),

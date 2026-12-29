@@ -7,6 +7,7 @@ from typing import Final
 
 import re
 import subprocess
+import tokenize
 
 import pytest
 
@@ -25,11 +26,26 @@ _FILES: Final[tuple[str, ...]] = tuple(
 _FOREIGN_NAMES: Final[re.Pattern[str]] = re.compile(r'\[pi4\]|raspberrypi-eeprom-pi[45]')
 _SHORT_NAMES: Final[re.Pattern[str]] = re.compile(r'(?<!r)pi[45]\b|(?<!raspberry )\bpi [45]\b', re.IGNORECASE)
 
+# Five or more digits in a row, or a separator in a number that is short enough to read without one.
+_UNGROUPED: Final[re.Pattern[str]] = re.compile(
+    r'[1-9]\d{4}|\d_\d{3}(?![\d_])|0x[\da-f_]*[\da-f]{5}|0b[01_]*[01]{5}', re.IGNORECASE
+)
+
 
 @pytest.mark.parametrize('name', [name for name in _FILES if name not in {'LICENSE', 'uv.lock'}])
 def test_a_board_has_its_full_name(name: str) -> None:
-    text = (_ROOT / name).read_text(encoding='utf-8')
+    text: Final[str] = (_ROOT / name).read_text(encoding='utf-8')
     # A line break may be in the middle of "Raspberry Pi 5".
-    joined = re.sub(r'\n[#\s*>]*', ' ', _FOREIGN_NAMES.sub('', text))
+    joined: Final[str] = re.sub(r'\n[#\s*>]*', ' ', _FOREIGN_NAMES.sub('', text))
 
     assert _SHORT_NAMES.findall(joined) == []
+
+
+@pytest.mark.parametrize('name', [name for name in _FILES if name.endswith('.py')])
+def test_the_digits_of_long_numbers_are_grouped(name: str) -> None:
+    with (_ROOT / name).open('rb') as file:
+        numbers: Final[list[str]] = [
+            token.string for token in tokenize.tokenize(file.readline) if token.type == tokenize.NUMBER
+        ]
+
+    assert [number for number in numbers if _UNGROUPED.match(number)] == []
