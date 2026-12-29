@@ -2,22 +2,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Installs Alpine in a virtual machine with the project's own commands, once for all tests."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, final
 
 import os
 import subprocess
-import sys
-import time
 
 import pytest
 
 from rpi.image import fetch_image
 from rpi.paths import IMAGE_DIRECTORY
 from rpi.release import ImageKind, find_latest_release
-from rpi.remote import Connection, RemoteError
+from rpi.remote import Connection
+from tests.system import SERVICES, Environment, System, run_rpi
 from tests.vm.machine import VIRTUAL_DISK, Network, VirtualMachine, free_port
 
 
@@ -32,40 +31,20 @@ _INTERNET: Final[str] = 'internet'
 OPEN_PORT: Final[int] = 8080
 CLOSED_PORT: Final[int] = 8081
 
-# What a configured machine runs.
-SERVICES: Final[tuple[str, ...]] = (
-    'chronyd',
-    'crond',
-    'docker',
-    'host-firewall',
-    'rex-personal',
-    'sshd',
-    'tailscale',
-    'zram-init',
-)
-
 # The backslash and the quotes are there because shells disagree about them.
 USER_PASSWORD: Final[str] = r"""correct\\horse 'battery' "$staple" """.strip()
-_COMMAND_TIMEOUT_SECONDS: Final[float] = 1800.0
-_RESTART_SECONDS: Final[float] = 300.0
 
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Installation:
-    """The installed machine and how to reach it."""
+class Installation(System):
+    """The installed virtual machine and how to reach it."""
 
-    environment: Final[frozendict[str, str]]
-    connection: Final[Connection]
     machine: Final[VirtualMachine]
     # Ports of the machine, each with the one of this computer that leads to it from its home network.
     ports: Final[frozendict[int, int]]
     # The same from the internet.
     public_ports: Final[frozendict[int, int]]
-
-    def rpi(self, *arguments: str) -> str:
-        """Run one of the project's commands and return its output."""
-        return _run_rpi(arguments, self.environment)
 
     def configure(self, old: str, new: str) -> str:
         """Change `hosts.toml`, apply it, and return the output."""
@@ -76,25 +55,6 @@ class Installation:
 
         return self.rpi('apply')
 
-    def restart(self) -> None:
-        """Restart the machine and wait until every service was started."""
-        before = self.shell('cat /proc/sys/kernel/random/boot_id')
-        self.root_shell('(sleep 1; reboot) > /dev/null 2>&1 &')
-        deadline = time.monotonic() + _RESTART_SECONDS
-
-        while True:
-            try:
-                if self.shell('cat /proc/sys/kernel/random/boot_id') != before:
-                    break
-            except RemoteError:
-                pass
-
-            assert time.monotonic() < deadline, 'the machine did not come back'
-            time.sleep(1)
-
-        # The SSH server is not the last service to start.
-        self.root_shell('while [ -e /run/openrc/rc.starting ]; do sleep 1; done')
-
     def terminal(self, typed: str) -> str:
         """Return what appears in the terminal of an interactive login in which `typed` is entered."""
         result = subprocess.run(
@@ -102,17 +62,6 @@ class Installation:
         )
 
         return result.stdout.decode(errors='replace')
-
-    def shell(self, script: str) -> str:
-        """Return the output of a script that runs as the user."""
-        return self.connection.run(script)
-
-    def root_shell(self, script: str) -> str:
-        """Return the output of a script that runs as root, through sudo and the user's password."""
-        return self.connection.run(
-            'printf "%s\\n" "$password" | sudo -S -p "" sh -c "$script"\n',
-            {'password': USER_PASSWORD, 'script': script},
-        )
 
 
 @pytest.fixture(scope='module', name='installation')
@@ -134,7 +83,7 @@ def fixture_installation(
     medium = directory / 'medium'
     medium.mkdir()
     (medium / '.alpine-release').write_text(f'alpine-rpi-{release.version} test\n')
-    _run_rpi(('prepare', 'vm', str(medium)), environment)
+    run_rpi(('prepare', 'vm', str(medium)), environment)
 
     networks = (
         Network(name=CABLE, prefix='10.0.2', ports=ports),
@@ -144,7 +93,7 @@ def fixture_installation(
 
     try:
         with machine.running():
-            _run_rpi(('install', 'vm', '--erase', disk), environment)
+            run_rpi(('install', 'vm', '--erase', disk), environment)
 
             yield Installation(
                 environment=environment,
@@ -156,6 +105,7 @@ def fixture_installation(
                     known_hosts=directory / 'state/vm/known_hosts',
                     identity_file=directory / 'identity',
                 ),
+                password=USER_PASSWORD,
                 machine=machine,
                 ports=ports,
                 public_ports=public_ports,
@@ -172,7 +122,7 @@ def fixture_configured(installation: Installation) -> Installation:
     return installation
 
 
-def _write_configuration(directory: Path, *, port: int, disk: str, dotfiles: str) -> frozendict[str, str]:
+def _write_configuration(directory: Path, *, port: int, disk: str, dotfiles: str) -> Environment:
     identity = directory / 'identity'
     subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(identity)], check=True)
     hosts = directory / 'hosts.toml'
@@ -199,7 +149,7 @@ container_ports = [{OPEN_PORT}]
 kernel_nights = "even"
 """)
 
-    return frozendict(
+    return Environment(
         {
             **os.environ,
             'RPI_HOSTS_FILE': str(hosts),
@@ -237,19 +187,3 @@ def _write_dotfiles(directory: Path) -> str:
     git('commit', '--quiet', '--message', 'Test')
 
     return git('rev-parse', 'HEAD')
-
-
-def _run_rpi(arguments: Sequence[str], environment: Mapping[str, str]) -> str:
-    result = subprocess.run(
-        [sys.executable, '-m', 'rpi', *arguments],
-        check=False,
-        env=environment,
-        stderr=subprocess.STDOUT,
-        stdout=subprocess.PIPE,
-        text=True,
-        timeout=_COMMAND_TIMEOUT_SECONDS,
-    )
-    print(result.stdout)
-    result.check_returncode()
-
-    return result.stdout
