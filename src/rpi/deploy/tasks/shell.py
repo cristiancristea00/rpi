@@ -11,16 +11,21 @@ from pyinfra.api import deploy
 from pyinfra.facts.server import Command
 from pyinfra.operations import files, server
 
-from rpi.deploy.common import DOWNLOAD_ATTEMPTS, FILES, install_file
+from rpi.deploy.common import DOWNLOAD_ATTEMPTS, FILES, install_file, install_text, run_after_change
 from rpi.dotfiles import pack_dotfiles
+from rpi.logo import render_logo
 from rpi.quoting import shell
-from rpi.settings import DotfilesSettings, UserSettings
+from rpi.settings import Board, DotfilesSettings, HostSettings, UserSettings
 
 
 __all__ = ['configure_shell']
 
 _FUNCTIONS: Final[tuple[str, ...]] = ('compose', 'fish_greeting', 'logs', 'svc', 'update-now')
 _COMPLETIONS: Final[tuple[str, ...]] = ('compose', 'logs', 'svc')
+
+# Finds out for the banner what only root can.
+_COLLECTOR: Final[str] = '/usr/local/lib/rpi/collect-status'
+_CRON_TABLE: Final[str] = '/etc/crontabs/root'
 
 
 @final
@@ -58,11 +63,10 @@ _THEMES: Final[tuple[_Theme, ...]] = (
 
 
 @deploy('Shell')
-def configure_shell(user: UserSettings, dotfiles: DotfilesSettings | None) -> None:
+def configure_shell(settings: HostSettings, user: UserSettings, dotfiles: DotfilesSettings | None) -> None:
     """Set up fish for everyone, and the owner's own configuration for the user."""
     install_file('/etc/profile.d/zz-fish.sh')
     install_file('/etc/fish/conf.d/rpi.fish')
-    install_file('/etc/rpi/fastfetch.jsonc')
 
     for name in _FUNCTIONS:
         install_file(f'/etc/fish/functions/{name}.fish')
@@ -70,8 +74,35 @@ def configure_shell(user: UserSettings, dotfiles: DotfilesSettings | None) -> No
     for name in _COMPLETIONS:
         install_file(f'/etc/fish/completions/{name}.fish')
 
+    _install_banner(settings.board)
+
     if dotfiles is not None:
         _install_dotfiles(user, dotfiles)
+
+
+def _install_banner(board: Board) -> None:
+    install_file('/etc/fastfetch/config.jsonc')
+    install_text('/etc/rpi/logo.txt', render_logo(board))
+    install_file('/usr/local/lib/rpi/banner', mode='755')
+    install_file(_COLLECTOR, mode='755')
+
+    _schedule_collector('every five minutes', pattern=r'\*/5', when='*/5 * * * *')
+    # The file with the values is gone after a start, and Docker needs a moment until it answers.
+    _schedule_collector('after a start', pattern='@reboot', when='@reboot sleep 30;')
+    # crond looks only at the time of the directory, which a new line in the file does not change. Otherwise, it reads
+    # the file again once an hour.
+    run_after_change('Tell crond about the new jobs', t'touch /etc/crontabs', _CRON_TABLE)
+    run_after_change('Collect the values for the banner now', t'{_COLLECTOR}', _COLLECTOR)
+
+
+def _schedule_collector(name: str, *, pattern: str, when: str) -> None:
+    files.line(
+        name=f'Collect the values for the banner {name}',
+        path=_CRON_TABLE,
+        line=f'^{pattern} .*{_COLLECTOR}$',
+        replace=f'{when} {_COLLECTOR}',
+        ensure_newline=True,
+    )
 
 
 def _install_dotfiles(user: UserSettings, dotfiles: DotfilesSettings) -> None:

@@ -55,7 +55,7 @@ configure_docker()
 configure_tailscale()
 configure_rex(_SETTINGS.user)
 configure_updates(_SETTINGS.kernel_nights_of(_HOST))
-configure_shell(_SETTINGS.user, _SETTINGS.dotfiles)
+configure_shell(_HOST, _SETTINGS.user, _SETTINGS.dotfiles)
 join_tailscale(_HOST)
 # Last, because a failure ends the run, and the Raspberry Pi works without this change.
 configure_bootloader(_HOST)

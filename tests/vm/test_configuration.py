@@ -20,6 +20,8 @@ _LOG_LINE: Final[re.Pattern[str]] = re.compile(
     r'\[\d{4}\.\d\d\.\d\d \d\d:\d\d:\d\d\.\d{3} EES?T\] \[(INFO|WARNING|ERROR)\] \[[a-z-]+\] .+'
 )
 
+_LIBRARY: Final[str] = '/usr/local/lib/rpi'
+
 
 def test_a_second_run_changes_nothing(configured: Installation) -> None:
     require_no_change(configured.rpi('apply'))
@@ -259,8 +261,101 @@ def test_a_login_ends_up_in_fish_with_the_banner(configured: Installation) -> No
     screen = configured.terminal('dotfiles_work; abbr --list | string match dcupd; compose; exit\n')
 
     # The banner, then the owner's configuration, then the shortcuts of this project.
-    for text in ('Alpine Linux', 'Containers', 'from the dotfiles', 'dcupd', 'Usage: compose'):
+    for text in ('Hardware', 'System', 'Network', 'Containers', 'from the dotfiles', 'dcupd', 'Usage: compose'):
         assert text in screen, screen
+
+    # The terminal of a test has no size, for which fish assumes 80 columns. The image needs more.
+    assert '█' not in screen, screen
+
+
+def test_a_wide_terminal_shows_the_image(configured: Installation) -> None:
+    assert '█' in configured.terminal('stty cols 100\nfish_greeting\nexit\n')
+
+
+def test_fastfetch_shows_the_same_as_the_banner(configured: Installation) -> None:
+    assert re.search(r'^Containers$', configured.shell('fastfetch --logo none'), re.MULTILINE)
+
+
+def test_only_the_user_may_read_what_root_has_collected(configured: Installation) -> None:
+    # The second one waits for the first one.
+    configured.root_shell(f'rm -f /run/rpi-status; {_LIBRARY}/collect-status & {_LIBRARY}/collect-status; wait')
+
+    assert configured.shell('stat -c "%a %U:%G" /run/rpi-status').strip() == '640 root:wheel'
+    assert configured.shell('ls /run/rpi-status*').split() == ['/run/rpi-status', '/run/rpi-status.lock']
+
+
+def test_a_new_job_does_not_wait_for_an_hour(configured: Installation) -> None:
+    configured.root_shell("echo '* * * * * touch /run/crond-was-here' >> /etc/crontabs/root")
+
+    try:
+        configured.rpi('apply')
+        configured.root_shell("timeout 90 sh -c 'until [ -e /run/crond-was-here ]; do sleep 1; done'")
+    finally:
+        configured.root_shell("sed -i '/crond-was-here/d' /etc/crontabs/root")
+
+    configured.rpi('apply')
+
+
+def test_the_banner_shows_what_root_has_collected(configured: Installation) -> None:
+    configured.root_shell(f'chronyc waitsync 30 0 0 1; {_LIBRARY}/collect-status')
+
+    assert re.fullmatch(r'\S+, off by \d+\.\d\d ms\n', configured.shell(f'{_LIBRARY}/banner clock'))
+    assert configured.shell(f'{_LIBRARY}/banner resolver') == 'answers\n'
+    assert re.search(r': ok.*, \d+ waiting, kernels every night$', configured.shell(f'{_LIBRARY}/banner updates'))
+    assert re.search(r' processes, \d+ % busy$', configured.shell(f'{_LIBRARY}/banner load'))
+
+
+@pytest.mark.parametrize(
+    ('name', 'status', 'shown'),
+    [
+        ('power', 'throttled=', ''),
+        ('power', 'throttled=0x0', 'fine'),
+        (
+            'power',
+            'throttled=0x50000',
+            'since the start: the voltage is too low, the processor is throttled',
+        ),
+        (
+            'power',
+            'throttled=0x50001',
+            'the voltage is too low, since the start: the processor is throttled',
+        ),
+        ('power', 'throttled=unknown', 'the firmware does not answer'),
+        ('clock', 'clock=ptbtime1.ptb.de|-0.000021|Normal', 'ptbtime1.ptb.de, off by 0.02 ms'),
+        ('clock', 'clock=|0.000000000|Not synchronised', 'no server sets it'),
+        ('clock', 'clock=unknown', 'chrony does not answer'),
+        ('resolver', 'resolver=unknown', 'does not answer'),
+        ('containers', 'container=', 'none'),
+        ('containers', 'container=unknown', 'Docker does not answer'),
+        (
+            'containers',
+            'container=a|running|Up 2 hours\ncontainer=b|exited|Exited (0) 1 hour ago\n'
+            'container=c|running|Up 2 hours (healthy)\ncontainer=d|running|Up 1 second (health: starting)\n'
+            'container=e|running|Up 2 hours (unhealthy)\ncontainer=f|exited|Exited (1) 1 hour ago',
+            'e (unhealthy), f (exited), d (starting), a, b (ended), c (healthy)',
+        ),
+        # What could control the terminal is removed.
+        ('containers', 'container=\x1b[31mred\x07|running|Up 2 hours', '[31mred'),
+    ],
+)
+def test_the_banner_explains_problems(configured: Installation, name: str, status: str, shown: str) -> None:
+    assert _show(configured, name, status=status).strip() == shown
+
+
+def test_the_banner_says_how_old_the_values_are(configured: Installation) -> None:
+    assert _show(configured, 'resolver', status='resolver=answers', minutes=20) == 'answers, 20 minutes ago\n'
+    assert configured.shell(f'RPI_STATUS_FILE=/nonexistent {_LIBRARY}/banner resolver') == 'not known yet\n'
+
+
+def test_the_banner_names_a_crashed_service(configured: Installation) -> None:
+    configured.root_shell(f'{_LIBRARY}/collect-status')
+    assert configured.shell(f'{_LIBRARY}/banner services') == 'all run\n'
+
+    try:
+        configured.root_shell(f'kill -9 "$(pidof chronyd)"; {_LIBRARY}/collect-status')
+        assert 'chronyd crashed' in configured.shell(f'{_LIBRARY}/banner services')
+    finally:
+        configured.root_shell('rc-service chronyd restart')
 
 
 def test_commands_over_ssh_do_not_run_in_fish(configured: Installation) -> None:
@@ -271,3 +366,14 @@ def test_commands_over_ssh_do_not_run_in_fish(configured: Installation) -> None:
 
 def test_commits_are_not_signed(configured: Installation) -> None:
     assert configured.shell('git config commit.gpgSign').strip() == 'false'
+
+
+def _show(installation: Installation, name: str, *, status: str, minutes: int = 0) -> str:
+    """Return what the banner shows for `name` if root collected `status` some minutes ago."""
+    return installation.shell(
+        shell(t"""
+        collected=$(($(cut -d . -f 1 /proc/uptime) - {minutes * 60}))
+        printf 'collected=%s\\n%s\\n' "$collected" {status} > /tmp/status
+        RPI_STATUS_FILE=/tmp/status NO_COLOR=1 {_LIBRARY}/banner {name}
+    """)
+    )

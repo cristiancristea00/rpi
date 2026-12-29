@@ -38,7 +38,18 @@ def test_another_interface_takes_over_from_an_unplugged_cable(configured: Instal
 
 
 def test_everything_comes_back_after_a_restart(configured: Installation) -> None:
-    configured.restart()
+    # Without the line that would collect the values for the banner every five minutes, the one for a start has to work.
+    configured.root_shell("""
+        cp -p /etc/crontabs/root /root/crontab
+        sed -i '/^[*].5 .*collect-status$/d' /etc/crontabs/root
+    """)
+
+    try:
+        configured.restart()
+        configured.root_shell("timeout 90 sh -c 'until [ -e /run/rpi-status ]; do sleep 1; done'")
+    finally:
+        configured.root_shell('cp -p /root/crontab /etc/crontabs/root')
+
     configured.root_shell('chronyc waitsync 60 0 0 1')
 
     for service in SERVICES:

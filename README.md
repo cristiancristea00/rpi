@@ -117,6 +117,11 @@ reached, 2.pool.ntp.org and time.nist.gov count, which do not sign it.
 Fans on the fan connector of a Raspberry Pi 5, on a GPIO pin, and on a PoE HAT
 can be set in `hosts.toml`. `health` shows how fast they run.
 
+At login, the state of the Raspberry Pi appears, with an image in a terminal of
+at least 100 columns. `fastfetch` shows it again. Problems are red. What only
+root can find out is up to five minutes old, and not known in the first minute
+after a start.
+
 `abbr --list` shows the short forms, such as `dcupd` for
 `sudo docker compose up --detach`.
 
@@ -218,3 +223,5 @@ See [AGENTS.md](AGENTS.md).
 ## Licence
 
 Copyright (C) 2026 Cristian Cristea. [GPL-3.0-or-later](LICENSE).
+
+Raspberry Pi is a trademark of Raspberry Pi Ltd.

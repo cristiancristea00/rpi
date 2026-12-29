@@ -32,6 +32,13 @@ def test_only_listed_container_ports_can_be_reached(configured: Installation) ->
         _fetch(configured.ports[CLOSED_PORT])
 
 
+def test_the_banner_names_the_containers(configured: Installation) -> None:
+    names = configured.root_shell("/usr/local/lib/rpi/collect-status; docker ps --format '{{.Names}}'").split()
+
+    assert configured.shell('/usr/local/lib/rpi/banner containers') == f'{", ".join(sorted(names))}\n'
+    assert configured.shell('/usr/local/lib/rpi/banner ports') == f'{OPEN_PORT}\n'
+
+
 def test_nobody_from_the_internet_gets_in(configured: Installation) -> None:
     configured.root_shell('ip link set eth1 up; udhcpc -q -n -i eth1')
 

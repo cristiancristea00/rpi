@@ -1,0 +1,349 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Prints one value of the banner at login: banner NAME. The names are in
+# /etc/fastfetch/config.jsonc. A value that does not exist on this machine prints
+# nothing, and fastfetch leaves its line out.
+#
+# Runs as the user. What only root can find out comes from collect-status.
+
+set -u
+
+log_name=banner
+# shellcheck source=log.sh
+. /usr/local/lib/rpi/log.sh
+# shellcheck source=hardware.sh
+. /usr/local/lib/rpi/hardware.sh
+
+# The tests have files of their own.
+status=${RPI_STATUS_FILE:-/run/rpi-status}
+# After two runs of collect-status that did not happen.
+oldest_minutes=11
+
+# The colours of the terminal's theme, which are readable on light and on dark.
+if [ -n "${NO_COLOR:-}" ]; then
+    red='' yellow='' normal=''
+else
+    red=$(printf '\033[1;31m') yellow=$(printf '\033[33m') normal=$(printf '\033[0m')
+fi
+
+problem() {
+    printf '%s%s%s\n' "$red" "$1" "$normal"
+}
+
+warning() {
+    printf '%s%s%s\n' "$yellow" "$1" "$normal"
+}
+
+# Removes what could control the terminal. Names and logs come from others.
+clean() {
+    tr -d '\000-\011\013-\037\177'
+}
+
+# Turns lines into a list with commas.
+join_lines() {
+    awk '{ printf "%s%s", separator, $0; separator = ", " } END { if (NR) print "" }'
+}
+
+# Usage: collected KEY. Prints what collect-status has written for it.
+collected() {
+    sed -n "s/^$1=//p" "$status" | clean
+}
+
+# Ends the script if collect-status has not run since the start.
+need_status() {
+    if [ ! -r "$status" ]; then
+        echo 'not known yet'
+        exit
+    fi
+}
+
+# Usage: show_collected TEXT. Adds how old it is if collect-status does not run.
+show_collected() {
+    local minutes=$((($(uptime_seconds) - $(collected collected)) / 60))
+
+    if [ "$minutes" -ge "$oldest_minutes" ]; then
+        echo "$1, $(warning "$minutes minutes ago")"
+    else
+        echo "$1"
+    fi
+}
+
+load() {
+    local averages processes busy
+
+    averages=$(cut -d ' ' -f 1-3 /proc/loadavg)
+    # The threads of the kernel have no command line.
+    processes=$(grep -ls . /proc/[0-9]*/cmdline | wc -l)
+    busy=$(collected use 2> /dev/null)
+    busy=${busy#unknown}
+
+    if [ -n "$busy" ]; then
+        show_collected "$averages, $processes processes, $busy % busy"
+    else
+        echo "$averages, $processes processes"
+    fi
+}
+
+power() {
+    local flags problems now earlier
+
+    need_status
+    flags=$(collected throttled)
+
+    case $flags in
+        '') return ;;
+        0x*) ;;
+        *)
+            show_collected "$(warning 'the firmware does not answer')"
+            return
+            ;;
+    esac
+
+    # Without the advice, which "health" shows.
+    problems=$(firmware_problems "$flags" | sed 's/;.*//')
+    now=$(echo "$problems" | sed -n 's/^now|//p' | join_lines)
+    earlier=$(echo "$problems" | sed -n 's/^earlier|//p' | join_lines)
+
+    [ -z "$now" ] || now=$(problem "$now")
+    [ -z "$earlier" ] || earlier=$(warning "since the start: $earlier")
+
+    problems=$now${now:+${earlier:+, }}$earlier
+    show_collected "${problems:-fine}"
+}
+
+fan() {
+    fan_state | join_lines
+}
+
+bootloader() {
+    local file=/proc/device-tree/chosen/bootloader/build-timestamp seconds
+
+    [ -r "$file" ] || return 0
+    # A number of four bytes, the highest first.
+    seconds=$(od -An -tu1 -N4 "$file" |
+        awk '{ printf "%.0f", (($1 * 256 + $2) * 256 + $3) * 256 + $4 }')
+    # An old one of a Raspberry Pi 4 does not know it.
+    [ "$seconds" -eq 0 ] || date -d "@$seconds" '+%Y.%m.%d'
+}
+
+system() {
+    # "apk info" reads the index too, which takes 0.4 s.
+    echo "$(cat /etc/alpine-release), Linux $(uname -r)," \
+        "$(grep -c ^P: /lib/apk/db/installed) packages"
+}
+
+updates() {
+    local file=/var/lib/rpi/last-update last waiting nights
+
+    last=$(clean < "$file")
+
+    case $last in
+        *': ok'*) ;;
+        *) last=$(problem "$last") ;;
+    esac
+
+    # More than two days.
+    [ -z "$(find "$file" -mmin +2880)" ] || last="$last $(warning '(old)')"
+
+    if [ -r "$status" ]; then
+        waiting=$(collected updates)
+        waiting=${waiting%%|*}
+
+        [ "$waiting" = unknown ] || last="$last, $waiting waiting"
+    fi
+
+    nights=$(sed -n 's/^kernel_nights=//p' /etc/rpi/updates.conf)
+
+    case $nights in
+        every) nights='every night' ;;
+        *) nights="on $nights dates" ;;
+    esac
+
+    echo "$last, kernels $nights"
+}
+
+restart() {
+    if [ ! -d "/lib/modules/$(uname -r)" ] || [ -e /run/rpi-restart-required ]; then
+        warning needed
+    fi
+}
+
+services() {
+    local problems
+
+    need_status
+    problems=$(collected service | join_lines)
+
+    case $problems in
+        '') show_collected 'all run' ;;
+        unknown) show_collected "$(warning 'OpenRC does not answer')" ;;
+        *) show_collected "$(problem "$problems")" ;;
+    esac
+}
+
+clock() {
+    need_status
+    collected clock | {
+        IFS='|' read -r server seconds state
+
+        case $server/${state:-} in
+            unknown/*) show_collected "$(warning 'chrony does not answer')" ;;
+            */Normal)
+                show_collected "$(echo "$seconds" | awk -v server="$server" '{
+                    printf "%s, off by %.2f ms", server, ($1 < 0 ? -$1 : $1) * 1000
+                }')"
+                ;;
+            *) show_collected "$(problem 'no server sets it')" ;;
+        esac
+    }
+}
+
+access() {
+    local terminals own_port last
+
+    terminals=$(pgrep -f '^sshd-session: [^ ]*@pts/' | wc -l)
+    own_port=$(echo "${SSH_CONNECTION:-}" | cut -d ' ' -f 2)
+    # Only lines of the server itself that start like this: the name of a user
+    # who was refused is in the log too, and can be any text.
+    last=$(cat /var/log/messages.0 /var/log/messages 2> /dev/null |
+        grep -E '^.{15} [^ ]+ [^ ]+ sshd-session\[[0-9]+\]: Accepted ' |
+        awk -v own_port="$own_port" '
+            # Dec 29 18:59:20 rpi5 auth.info sshd-session[1]: Accepted publickey
+            # for alice from 192.168.1.10 port 59169 ssh2
+            $14 != own_port { last = $1 " " $2 " " substr($3, 1, 5) " from " $12 }
+            END { print last }' | clean)
+
+    case $terminals in
+        1) terminals='1 terminal' ;;
+        *) terminals="$terminals terminals" ;;
+    esac
+
+    echo "$terminals, last login ${last:-not known}"
+}
+
+wifi() {
+    [ -S /run/wpa_supplicant/wlan0 ] || return 0
+
+    # The service answers through a socket that wpa_cli creates, and without the
+    # umask it could not write to it.
+    umask 0
+    {
+        timeout 1 wpa_cli -i wlan0 status
+        timeout 1 wpa_cli -i wlan0 signal_poll
+    } 2> /dev/null | clean | awk -F = '
+        { value[$1] = substr($0, length($1) + 2) }
+        END {
+            if (!("wpa_state" in value)) { print "does not answer"; exit }
+            if (value["wpa_state"] != "COMPLETED") { print "not connected"; exit }
+
+            # Which one it is shows whether the fallback to WPA2 was needed.
+            security = value["key_mgmt"]
+            if (security ~ /SAE/) security = "WPA3"
+            else if (security ~ /WPA2/) security = "WPA2"
+
+            # In MHz.
+            frequency = value["freq"] + 0
+            band = frequency < 3000 ? "2.4" : frequency < 5925 ? "5" : "6"
+            signal = "RSSI" in value ? ", " value["RSSI"] " dBm" : ""
+            printf "%s, %s, %s GHz%s\n", value["ssid"], security, band, signal
+        }'
+}
+
+tailscale_state() {
+    local state
+
+    state=$(timeout 2 tailscale status --peers=false --json 2> /dev/null |
+        sed -n 's/^ *"BackendState": "\(.*\)",*/\1/p' | clean)
+
+    case $state in
+        Running) timeout 2 tailscale ip -4 2> /dev/null ;;
+        NeedsMachineAuth) warning 'waits for your approval' ;;
+        NeedsLogin) warning 'has not joined' ;;
+        '') problem 'does not answer' ;;
+        *) warning "$state" ;;
+    esac
+}
+
+traffic() {
+    local interface directory=/sys/class/net
+
+    for interface in eth0 wlan0; do
+        [ ! -d "$directory/$interface" ] || echo "$interface" \
+            "$(cat "$directory/$interface/statistics/rx_bytes")" \
+            "$(cat "$directory/$interface/statistics/tx_bytes")"
+    done | awk '
+        function size(bytes, unit) {
+            split("B KiB MiB GiB TiB", units, " ")
+            for (unit = 1; bytes >= 1024 && unit < 5; unit++) bytes /= 1024
+            return sprintf(unit == 1 ? "%d %s" : "%.1f %s", bytes, units[unit])
+        }
+        { print $1 " ↓ " size($2) " ↑ " size($3) }' | join_lines
+}
+
+resolver() {
+    need_status
+
+    case $(collected resolver) in
+        answers) show_collected answers ;;
+        *) show_collected "$(problem 'does not answer')" ;;
+    esac
+}
+
+containers() {
+    local list
+
+    need_status
+    list=$(collected container)
+
+    case $list in
+        '') show_collected none ;;
+        unknown) show_collected "$(problem 'Docker does not answer')" ;;
+        *)
+            # Those with a problem come first, because a long line is cut.
+            show_collected "$(echo "$list" |
+                while IFS='|' read -r name state description; do
+                    case $state/$description in
+                        running/*'(unhealthy)'*) echo "1$(problem "$name (unhealthy)")" ;;
+                        running/*'(healthy)'*) echo "3$name (healthy)" ;;
+                        running/*'(health: starting)'*) echo "2$(warning "$name (starting)")" ;;
+                        running/*) echo "3$name" ;;
+                        exited/'Exited (0)'*) echo "3$name (ended)" ;;
+                        restarting/* | exited/* | dead/*) echo "1$(problem "$name ($state)")" ;;
+                        *) echo "2$(warning "$name ($state)")" ;;
+                    esac
+                done | sort | cut -c 2- | join_lines)"
+            ;;
+    esac
+}
+
+ports() {
+    # Without any, the file has port 0, because nftables knows no empty set.
+    sed -n 's/^define container_ports = { \(.*\) }$/\1/p' \
+        /etc/rpi/container-ports.nft | sed 's/^0$/none/'
+}
+
+case ${1:-} in
+    load) load ;;
+    power) power ;;
+    fan) fan ;;
+    bootloader) bootloader ;;
+    system) system ;;
+    updates) updates ;;
+    restart) restart ;;
+    services) services ;;
+    clock) clock ;;
+    access) access ;;
+    wifi) wifi ;;
+    tailscale) tailscale_state ;;
+    traffic) traffic ;;
+    resolver) resolver ;;
+    containers) containers ;;
+    ports) ports ;;
+    *)
+        echo "Usage: banner NAME, with a name from /etc/fastfetch/config.jsonc" >&2
+        exit 2
+        ;;
+esac

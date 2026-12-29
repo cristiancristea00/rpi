@@ -1,0 +1,88 @@
+// What fastfetch shows, also at login. The script "banner" prints what it does not know itself.
+{
+    "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
+    // Drawn by logo.py for the model of this Raspberry Pi.
+    "logo": {
+        "type": "file",
+        "source": "/etc/rpi/logo.txt",
+        "color": { "1": "red", "2": "green", "3": "default" }
+    },
+    "display": {
+        "separator": "  ",
+        "brightColor": false,
+        // Those of the terminal's theme. Red is only for problems and yellow for warnings, and the theme for light
+        // terminals has a green that is hard to read.
+        "color": { "keys": "blue", "title": "blue" },
+        "percent": { "color": { "green": "default", "yellow": "yellow", "red": "red" } },
+        "temp": { "ndigits": 0, "color": { "green": "default", "yellow": "yellow", "red": "red" } },
+        "size": { "ndigits": 1 },
+        "key": { "width": 15, "paddingLeft": 2 }
+    },
+    "modules": [
+        "title",
+        { "type": "custom", "format": "{#1}Hardware" },
+        { "type": "host", "key": "Board", "format": "{name}" },
+        {
+            "type": "cpu",
+            "key": "Processor",
+            "temp": true,
+            "format": "{name}, {cores-logical} x {march}, {freq-max}{?temperature}, {temperature}{?}"
+        },
+        { "type": "command", "key": "Load", "text": "/usr/local/lib/rpi/banner load" },
+        { "type": "command", "key": "Power", "text": "/usr/local/lib/rpi/banner power" },
+        { "type": "command", "key": "Fan", "text": "/usr/local/lib/rpi/banner fan" },
+        { "type": "memory", "key": "Memory" },
+        { "type": "swap", "key": "Swap" },
+        { "type": "disk", "key": "Drive", "folders": "/" },
+        {
+            "type": "physicaldisk",
+            "key": "Model",
+            "hideVirtual": true,
+            "temp": true,
+            "format": "{name}, {interconnect}{?temperature}, {temperature}{?}"
+        },
+        {
+            // Since the start.
+            "type": "diskio",
+            "key": "Transfers",
+            "detectTotal": true,
+            "format": "{size-read} read, {size-written} written"
+        },
+        { "type": "command", "key": "Bootloader", "text": "/usr/local/lib/rpi/banner bootloader" },
+        { "type": "custom", "format": "{#1}System" },
+        { "type": "command", "key": "Alpine", "text": "/usr/local/lib/rpi/banner system" },
+        { "type": "uptime", "key": "Uptime" },
+        { "type": "command", "key": "Updated", "text": "/usr/local/lib/rpi/banner updates" },
+        { "type": "command", "key": "Restart", "text": "/usr/local/lib/rpi/banner restart" },
+        { "type": "command", "key": "Services", "text": "/usr/local/lib/rpi/banner services" },
+        { "type": "command", "key": "Clock", "text": "/usr/local/lib/rpi/banner clock" },
+        { "type": "command", "key": "Access", "text": "/usr/local/lib/rpi/banner access" },
+        { "type": "custom", "format": "{#1}Network" },
+        {
+            "type": "localip",
+            "key": "Cable",
+            "namePrefix": "eth0",
+            "defaultRouteOnly": false,
+            "showIpv6": true,
+            "showSpeed": true,
+            "showPrefixLen": false,
+            "format": "{ipv4}{?ipv6}, {ipv6}{?}{?speed}, {speed}{?}"
+        },
+        {
+            "type": "localip",
+            "key": "Wi-Fi",
+            "namePrefix": "wlan0",
+            "defaultRouteOnly": false,
+            "showIpv6": true,
+            "showPrefixLen": false,
+            "format": "{ipv4}{?ipv6}, {ipv6}{?}"
+        },
+        { "type": "command", "key": "Radio", "text": "/usr/local/lib/rpi/banner wifi" },
+        { "type": "command", "key": "Tailscale", "text": "/usr/local/lib/rpi/banner tailscale" },
+        { "type": "command", "key": "Traffic", "text": "/usr/local/lib/rpi/banner traffic" },
+        { "type": "command", "key": "Resolver", "text": "/usr/local/lib/rpi/banner resolver" },
+        { "type": "custom", "format": "{#1}Containers" },
+        { "type": "command", "key": "Running", "text": "/usr/local/lib/rpi/banner containers" },
+        { "type": "command", "key": "Ports", "text": "/usr/local/lib/rpi/banner ports" }
+    ]
+}

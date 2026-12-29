@@ -1,0 +1,129 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Writes what only root can find out, or what takes too long for a login, into
+# /run/rpi-status, from where the script "banner" shows it to the user. crond runs
+# it every five minutes.
+#
+# It always succeeds. What it cannot find out is "unknown", which the banner shows,
+# and a failure would also end "rpi apply".
+
+set -u -o pipefail
+
+log_name=collect-status
+# shellcheck source=log.sh
+. /usr/local/lib/rpi/log.sh
+
+exec 2>> /var/log/rpi/maintenance.log
+# Nobody may read the file before it has its group.
+umask 077
+status=/run/rpi-status
+
+# Two runs would write into the same file, so one waits for the other, which has a
+# time limit for everything. This is not the lock of the nightly update, which
+# gives up if somebody else has it.
+exec 9> "$status.lock"
+flock 9
+
+# Usage: previous KEY. Prints the value that the last run wrote.
+previous() {
+    sed -n "s/^$1=//p" "$status" 2> /dev/null
+}
+
+# What the firmware has slowed down for, as bits. Empty in a virtual machine.
+throttled() {
+    ! command -v vcgencmd > /dev/null ||
+        timeout 5 vcgencmd get_throttled | sed 's/^throttled=//'
+}
+
+# NAME STATE for each service that does not run. Only root is told that one has
+# crashed. The runlevels at the start have to be complete. What stops the system
+# has not run yet, and the other lists only repeat services.
+services() {
+    timeout 10 rc-status --all --format ini | awk -F ' *= *' '
+        /^\[/ { is_needed = /^\[(sysinit|boot|default)\]/; next }
+        $2 ~ /^crashed/ || (is_needed && $2 !~ /^started/) {
+            sub(/ .*/, "", $2)
+            if (!shown[$1]++) print $1 " " $2
+        }'
+}
+
+# SERVER|SECONDS|STATE: the server that decides, how far off the clock is, and
+# "Normal" if it is set at all.
+clock() {
+    timeout 5 chronyc -c -N tracking | awk -F , -v OFS='|' '{ print $2, $5, $14 }'
+}
+
+resolver() {
+    timeout 5 nslookup alpinelinux.org 127.0.0.1 > /dev/null && echo answers
+}
+
+# COUNT|TIMES: how many packages have a newer version in the index. To find out
+# takes half a second, so the count is used again until one of the files changes.
+# Their times are read first: if an upgrade changes them meanwhile, the next run
+# counts again.
+updates() {
+    local times last packages
+
+    times=$(stat -c %Y /lib/apk/db/installed /var/cache/apk/APKINDEX.* |
+        tr '\n' ' ')
+    last=$(previous updates)
+
+    if [ -n "$last" ] && [ "${last#*|}" = "$times" ]; then
+        echo "$last"
+    else
+        packages=$(timeout 60 apk version --no-network -l '<') || return 1
+        echo "$(echo "$packages" | grep -c ' < ')|$times"
+    fi
+}
+
+# TOTAL BUSY: for how long the processors have run and worked since the start.
+ticks() {
+    awk '$1 == "cpu" {
+        for (field = 2; field <= 9; field++) total += $field
+        printf "%.0f %.0f\n", total, total - $5 - $6
+    }' /proc/stat
+}
+
+# How busy the processors were since the last run, or since the start, in percent.
+use() {
+    echo "$(previous ticks) $1" | awk '{
+        if (NF == 2) { $3 = $1; $4 = $2; $1 = $2 = 0 }
+        if ($3 > $1) printf "%.0f\n", ($4 - $2) * 100 / ($3 - $1)
+    }'
+}
+
+# NAME|STATE|DESCRIPTION for each container.
+containers() {
+    timeout 10 docker ps --all --format '{{.Names}}|{{.State}}|{{.Status}}'
+}
+
+# Usage: write KEY COMMAND... Writes a line for every line of the output.
+write() {
+    local key=$1 value
+
+    shift
+    value=$("$@" 2> /dev/null) || value=unknown
+    echo "$value" | sed "s/^/$key=/"
+}
+
+now=$(ticks)
+
+{
+    echo "collected=$(uptime_seconds)"
+    echo "ticks=$now"
+    write use use "$now"
+    write throttled throttled
+    write service services
+    write clock clock
+    write resolver resolver
+    write updates updates
+    write container containers
+} > "$status.new"
+
+# The members of this group may become root anyway.
+{ chgrp wheel "$status.new" && chmod 640 "$status.new" &&
+    mv "$status.new" "$status"; } ||
+    log ERROR "The file $status cannot be written"

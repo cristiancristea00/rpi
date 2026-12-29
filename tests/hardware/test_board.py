@@ -133,6 +133,19 @@ def test_a_second_run_changes_nothing(raspberry_pi: RaspberryPi) -> None:
     require_no_change(raspberry_pi.apply())
 
 
+def test_the_banner_knows_the_hardware(raspberry_pi: RaspberryPi) -> None:
+    raspberry_pi.root_shell('/usr/local/lib/rpi/collect-status')
+    names: Final[tuple[str, ...]] = ('power', 'bootloader', *(('fan',) if raspberry_pi.host.fan is not None else ()))
+
+    for name in names:
+        value = raspberry_pi.shell(shell(t'NO_COLOR=1 /usr/local/lib/rpi/banner {name}'))
+        print(f'{name}: {value}', end='')
+
+        # An old bootloader of a Raspberry Pi 4 does not tell when it was built.
+        assert value or (name == 'bootloader' and raspberry_pi.host.board is Board.Rpi4)
+        assert 'not' not in value
+
+
 def test_the_memory_of_containers_is_limited(raspberry_pi: RaspberryPi) -> None:
     limit: Final[str] = raspberry_pi.root_shell('docker run --rm --memory 64m busybox cat /sys/fs/cgroup/memory.max')
 
