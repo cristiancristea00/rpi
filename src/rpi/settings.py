@@ -11,7 +11,7 @@ from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
-from typing import Final, TypeIs, final
+from typing import Final, NamedTuple, TypeIs, final
 
 import base64
 import binascii
@@ -28,6 +28,7 @@ __all__ = [
     'FAN_STEPS',
     'Board',
     'ConnectorFan',
+    'Destination',
     'DotfilesSettings',
     'Fan',
     'FanStep',
@@ -169,6 +170,14 @@ type Fan = ConnectorFan | SwitchedFan | PwmFan | PoeFan
 
 
 @final
+class Destination(NamedTuple):
+    """An address of a host, and all that can be typed after `ssh` to get there, the address among it."""
+
+    address: str
+    names: tuple[str, ...]
+
+
+@final
 @dataclass(frozen=True, slots=True, kw_only=True)
 class HostSettings:
     """One Raspberry Pi."""
@@ -189,6 +198,9 @@ class HostSettings:
     # The ones that the router and Tailscale are expected to give to it, besides `address`.
     wifi_address: Final[str | None]
     tailscale_address: Final[str | None]
+    # What the router calls `address` and `wifi_address`.
+    router_name: Final[str | None]
+    wifi_router_name: Final[str | None]
 
     @property
     def label(self) -> str:
@@ -201,9 +213,21 @@ class HostSettings:
         return f'tag:{self.name}'
 
     @property
-    def other_addresses(self) -> tuple[str, ...]:
-        """The addresses besides the one that this project connects to."""
-        return tuple(address for address in (self.wifi_address, self.tailscale_address) if address is not None)
+    def destinations(self) -> tuple[Destination, ...]:
+        """Every address that `ssh` on the Mac can connect to, the one that this project uses first."""
+        destinations: Final[list[Destination]] = [
+            # The address may be a name itself, also one of the other two.
+            Destination(address=self.address, names=_unique(self.name, self.address, self.router_name))
+        ]
+
+        if self.wifi_address is not None:
+            names: Final[tuple[str, ...]] = _unique(self.wifi_address, self.wifi_router_name)
+            destinations.append(Destination(address=self.wifi_address, names=names))
+
+        if self.tailscale_address is not None:
+            destinations.append(Destination(address=self.tailscale_address, names=(self.tailscale_address,)))
+
+        return tuple(destinations)
 
     @property
     def boots_from_nvme(self) -> bool:
@@ -555,22 +579,28 @@ def _parse_hosts(table: _Table, *, site: SiteSettings) -> tuple[HostSettings, ..
         message = 'every host has enabled = false; at least one must be switched on'
         raise SettingsError(message)
 
-    _require_different_addresses(hosts)
+    _require_different_names(hosts)
 
     return hosts
 
 
-def _require_different_addresses(hosts: Iterable[HostSettings]) -> None:
-    # `ssh` would use the host keys of the first host for every other one with the same address.
+def _require_different_names(hosts: Iterable[HostSettings]) -> None:
+    # `ssh` would use the address and the host keys of the first host for every other one with the same name. It takes
+    # capital letters for small ones.
     owners: Final[dict[str, str]] = {}
 
     for host in hosts:
-        for address in (host.address, *host.other_addresses):
-            if address in owners:
-                message = f'hosts.{host.name} has the address {address}, which hosts.{owners[address]} has already'
-                raise SettingsError(message)
+        for destination in host.destinations:
+            for name in dict.fromkeys(name.lower() for name in destination.names):
+                if name in owners:
+                    message = f'hosts.{host.name} uses {name}, which hosts.{owners[name]} uses already'
+                    raise SettingsError(message)
 
-            owners[address] = host.name
+                owners[name] = host.name
+
+
+def _unique(*names: str | None) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(name for name in names if name is not None))
 
 
 def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings:
@@ -597,6 +627,8 @@ def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings
         fan=None if fan_table is None else _parse_fan(fan_table, board=board),
         wifi_address=_take_ipv4_address(table, 'wifi_address'),
         tailscale_address=_take_ipv4_address(table, 'tailscale_address'),
+        router_name=_take_name(table, 'router_name'),
+        wifi_router_name=_take_name(table, 'wifi_router_name'),
     )
     _require_all((host.port,), _is_port, name=table.name_of('port'), expected='a port number')
 
@@ -608,6 +640,10 @@ def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings
         message = f'{table.name_of("wifi_address")} needs wifi = true'
         raise SettingsError(message)
 
+    if host.wifi_router_name is not None and host.wifi_address is None:
+        message = f'{table.name_of("wifi_router_name")} needs wifi_address'
+        raise SettingsError(message)
+
     if host.boots_from_nvme and host.board is Board.Rpi4:
         message = f'{table.name_of("disk")} is an NVMe drive, which a {Board.Rpi4.model} cannot have'
         raise SettingsError(message)
@@ -615,6 +651,16 @@ def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings
     table.finish()
 
     return host
+
+
+def _take_name(table: _Table, key: str) -> str | None:
+    value: Final[str] = table.take(key, str, default='')
+
+    if value and _HOST_NAME.fullmatch(value) is None:
+        message: Final[str] = f'{table.name_of(key)} must be a host name without a domain, not {value!r}'
+        raise SettingsError(message)
+
+    return value or None
 
 
 def _take_ipv4_address(table: _Table, key: str) -> str | None:

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Final
 
 import copy
+import json
 import re
 
 import pytest
@@ -115,8 +116,14 @@ def test_paths_expand_the_home_directory() -> None:
         (
             '"odd"',
             '"odd"\ntailscale_address = "192.168.1.4"',
-            'has the address 192.168.1.4, which hosts.rpi4 has already',
+            'hosts.rpi4 uses 192.168.1.4, which hosts.rpi4 uses already',
         ),
+        (
+            '"odd"',
+            '"odd"\nrouter_name = "rpi4.lan"',
+            "rpi4.router_name must be a host name without a domain, not 'rpi4.lan'",
+        ),
+        ('"odd"', '"odd"\nwifi_router_name = "rpi4-wifi"', 'hosts.rpi4.wifi_router_name needs wifi_address'),
         ('"odd"', '"odd"\nport = true', 'hosts.rpi4.port must be a whole number'),
         ('"odd"', '"odd"\nport = 0', 'hosts.rpi4.port must be a port number, not 0'),
         ('"odd"', '"odd"\ncontainer_ports = [80, 70000]', 'hosts.rpi4.container_ports must be port numbers, not 70000'),
@@ -132,6 +139,49 @@ def test_a_wrong_value_is_reported_by_name(old: str, new: str, message: str) -> 
 
     with pytest.raises(SettingsError, match=re.escape(message)):
         parse_settings(_VALID.replace(old, new))
+
+
+@pytest.mark.parametrize(
+    ('rpi4', 'rpi5', 'name'),
+    [
+        ({}, {'address': '192.168.1.4'}, '192.168.1.4'),
+        ({}, {'wifi_address': '192.168.1.4'}, '192.168.1.4'),
+        ({}, {'address': 'rpi4'}, 'rpi4'),
+        ({'address': 'rpi5'}, {}, 'rpi5'),
+        ({'router_name': 'attic'}, {'router_name': 'attic'}, 'attic'),
+        ({'router_name': 'attic'}, {'wifi_address': '192.168.1.6', 'wifi_router_name': 'attic'}, 'attic'),
+        ({}, {'router_name': 'rpi4'}, 'rpi4'),
+        # ssh does not tell capital letters from small ones.
+        ({'router_name': 'attic'}, {'address': 'Attic'}, 'attic'),
+        # Two addresses of one host.
+        ({}, {'router_name': 'attic', 'wifi_address': '192.168.1.6', 'wifi_router_name': 'attic'}, 'attic'),
+        # One that is switched off keeps its names.
+        ({'enabled': False}, {'router_name': 'rpi4'}, 'rpi4'),
+    ],
+)
+def test_no_name_leads_to_two_addresses(rpi4: dict[str, object], rpi5: dict[str, object], name: str) -> None:
+    with pytest.raises(SettingsError, match=rf'uses {re.escape(name)}, which hosts\.rpi[45] uses already'):
+        _parse_two(rpi4, rpi5)
+
+
+@pytest.mark.parametrize('names', [{'router_name': 'rpi5'}, {'address': 'rpi5'}, {'address': 'a', 'router_name': 'a'}])
+def test_one_address_may_have_the_same_name_twice(names: dict[str, object]) -> None:
+    destination, *others = _parse_two({}, names).host('rpi5').destinations
+
+    assert not others
+    assert len(set(destination.names)) == len(destination.names)
+
+
+def _parse_two(rpi4: dict[str, object], rpi5: dict[str, object]) -> Settings:
+    head: Final[str] = _VALID[: _VALID.index('[hosts')]
+    tables: Final[list[str]] = []
+
+    for name, address, changes in (('rpi4', '192.168.1.4', rpi4), ('rpi5', '192.168.1.5', rpi5)):
+        values = {'address': address, 'board': name, 'disk': '/dev/sda', 'wifi': 'wifi_address' in changes, **changes}
+        lines = (f'{key} = {json.dumps(value)}\n' for key, value in values.items())
+        tables.append(f'[hosts.{name}]\n{"".join(lines)}')
+
+    return parse_settings(f'{head}[site.wifi]\nssid = "Example"\ncountry = "RO"\n{"".join(tables)}')
 
 
 def test_an_unknown_host_lists_the_known_ones(settings: Settings) -> None:

@@ -128,10 +128,10 @@ change the Wi-Fi passphrase.
 
 ## SSH from the Mac
 
-`uv run rpi install` and `apply` write `state/ssh_config`. It has every address
-in `hosts.toml`, the host keys, and post-quantum algorithms, because macOS
-prefers classical ones. For Rex, `ssh rpi5`, and `ssh alice@192.168.1.50`, add
-this at the top of `~/.ssh/config`:
+`uv run rpi install` and `apply` write `state/ssh_config`. It has every name and
+address in `hosts.toml`, the host keys, and post-quantum algorithms, because
+macOS prefers classical ones. For Rex, `ssh rpi5`, and `ssh alice@192.168.1.50`,
+add this at the top of `~/.ssh/config`:
 
 ```text
 Include ~/path/to/rpi/state/ssh_config

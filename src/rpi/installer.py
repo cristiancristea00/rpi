@@ -112,14 +112,16 @@ def record_host_keys(host: HostSettings, public_keys: str) -> None:
 
 
 def write_ssh_configuration(settings: Settings) -> None:
-    """Write the file with which a plain `ssh` to the name or any address of a host connects like this project does."""
+    """Write the file with which a plain `ssh` to any name or address of a host connects like this project does."""
     connections: Final[dict[str, Connection]] = {}
 
     for host in settings.hosts:
         connection = user_connection(settings, host)
-        # The address may be the name itself.
-        connections[' '.join(dict.fromkeys((host.name, host.address)))] = connection
-        connections.update((address, copy.replace(connection, address=address)) for address in host.other_addresses)
+        # The names of the router are among them, because the Mac does not ask it for them while Tailscale is on.
+        connections.update(
+            (' '.join(destination.names), copy.replace(connection, address=destination.address))
+            for destination in host.destinations
+        )
 
     SSH_CONFIGURATION_FILE.write_text(render_ssh_configuration(connections))
 

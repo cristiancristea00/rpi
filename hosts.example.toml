@@ -50,6 +50,11 @@ enabled = true
 # same. Once Tailscale runs, its name there, such as "rpi5", works from everywhere.
 address = "192.168.1.50"
 
+# The name of this address in your router, if it has one besides the name of the
+# table, and the same for wifi_address below. "ssh" then knows it also while
+# Tailscale is on, when the Mac does not ask the router.
+router_name = "rpi5-ethernet"
+
 # "rpi4" or "rpi5".
 board = "rpi5"
 
@@ -69,6 +74,7 @@ container_ports = [80, 443]
 # you have reserved for it there. "rpi check" compares it, and "ssh" knows it.
 wifi = true
 wifi_address = "192.168.1.51"
+wifi_router_name = "rpi5-wifi"
 
 # The address that you give it in the admin console of Tailscale, for the same
 # two purposes. Leave it out to keep the one that Tailscale chooses.

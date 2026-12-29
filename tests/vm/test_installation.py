@@ -312,6 +312,8 @@ def test_the_device_tree_of_alpine_knows_the_fans(
         fan=fan,
         wifi_address=None,
         tailscale_address=None,
+        router_name=None,
+        wifi_router_name=None,
     )
     # The firmware starts with the overlay that a HAT has in its memory.
     overlays = [['overlays/rpi-poe-plus.dtbo' if isinstance(fan, PoeFan) else '-']]
