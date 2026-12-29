@@ -73,13 +73,13 @@ def test_root_cannot_log_in(installation: Installation) -> None:
 
 
 def test_other_host_keys_are_not_trusted(installation: Installation) -> None:
+    recorded = installation.connection.known_hosts
     # Those of the installer, which answered at the same address until the restart, and none.
-    for name in ('installer_known_hosts', 'missing'):
-        connection = copy.replace(
-            installation.connection, known_hosts=installation.connection.known_hosts.with_name(name)
-        )
+    other = copy.replace(installation.connection, known_hosts=recorded.with_name('installer_known_hosts'))
+    missing = copy.replace(installation.connection, known_hosts=recorded.with_name('missing'))
 
-        assert connection.find_problem() == 'What answers at 127.0.0.1 does not have the recorded host keys of vm'
+    assert other.find_problem() == 'What answers at 127.0.0.1 does not have the recorded host keys of vm'
+    assert missing.find_problem() == f'The file {missing.known_hosts} has no host keys of vm'
 
 
 def test_only_keys_are_accepted(installation: Installation) -> None:

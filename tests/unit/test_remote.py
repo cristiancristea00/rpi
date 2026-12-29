@@ -119,6 +119,10 @@ def test_wrong_host_keys_are_explained_without_the_advice_of_ssh(connection: Con
         'Host key verification failed.\n'
     )
 
+    assert connection.explain(error) == f'The file {connection.known_hosts} has no host keys of rpi5'
+    connection.known_hosts.touch()
+    assert connection.explain(error) == f'The file {connection.known_hosts} has no host keys of rpi5'
+    connection.known_hosts.write_text('rpi5 ssh-ed25519 AAAA\n')
     assert connection.explain(error) == 'What answers at 127.0.0.1 does not have the recorded host keys of rpi5'
     assert connection.explain('Connection refused\n') == 'Connection refused'
 

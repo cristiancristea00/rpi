@@ -33,7 +33,7 @@ _ALIVE_INTERVAL_SECONDS: Final[int] = 15
 _ALIVE_QUESTIONS: Final[int] = 4
 # The exit code of `ssh` itself, as opposed to the one of the remote command.
 _CONNECTION_FAILED: Final[int] = 255
-# The last line of what ssh writes if the host keys are not the recorded ones, or if none are recorded.
+# The last line of what ssh writes if the host keys are not the recorded ones, or if the file with these is missing.
 _WRONG_HOST_KEYS: Final[str] = 'Host key verification failed.'
 # The scripts that stay on a Raspberry Pi read this file there; the others get it sent along.
 _LOG_LIBRARY: Final[str] = 'deploy/files/usr/local/lib/rpi/log.sh'
@@ -148,6 +148,9 @@ class Connection:
         # ssh advises changing the file with the host keys. Whoever does that trusts anything that answers, or can no
         # longer log in at all.
         if _WRONG_HOST_KEYS in error:
+            if not self._recorded_host_keys():
+                return f'The file {self.known_hosts} has no host keys of {self.host_name}'
+
             return f'What answers at {self.address} does not have the recorded host keys of {self.host_name}'
 
         return error.strip()
@@ -206,11 +209,14 @@ class Connection:
 
         return frozendict(options)
 
+    def _recorded_host_keys(self) -> str:
+        return self.known_hosts.read_text(encoding='ascii') if self.known_hosts.exists() else ''
+
     def _host_key_types(self) -> tuple[HostKeyType, ...]:
         # The Raspberry Pi may have a key that is not recorded yet, for example since its OpenSSH supports a stronger
         # type. Asking for that one would look like an attack, although a recorded key would prove who it is.
         supported: Final[tuple[HostKeyType, ...]] = supported_host_key_types()
-        recorded: Final[str] = self.known_hosts.read_text(encoding='ascii') if self.known_hosts.exists() else ''
+        recorded: Final[str] = self._recorded_host_keys()
 
         return tuple(key_type for key_type in supported if f' {key_type} ' in recorded) or supported
 

@@ -30,9 +30,10 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
 
     Raises:
         CheckError: At least one check failed. The script has printed which.
+        RemoteError: Logging in failed.
     """
-    connection: Final[Connection] = user_connection(settings, host)
     _LOGGER.info('Checking %s at %s', host.label, host.address)
+    connection: Final[Connection] = _connect(settings, host)
     _LOGGER.info('%s is connected with %s', host.label, connection.key_exchange())
 
     # A virtual machine has no such bootloader.
@@ -75,7 +76,22 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
 
 
 def measure(settings: Settings, host: HostSettings, *, sudo_password: str) -> str:
-    """Return a report of the memory that `host` uses."""
+    """Return a report of the memory that `host` uses.
+
+    Raises:
+        RemoteError: Logging in or the report failed.
+    """
     _LOGGER.info('Measuring the memory of %s at %s', host.label, host.address)
 
-    return user_connection(settings, host).run_as_root('mem', sudo_password=sudo_password)
+    return _connect(settings, host).run_as_root('mem', sudo_password=sudo_password)
+
+
+def _connect(settings: Settings, host: HostSettings) -> Connection:
+    connection: Final[Connection] = user_connection(settings, host)
+
+    # Asked first, because a script that cannot start lets ssh write its own advice to the terminal.
+    if (problem := connection.find_problem()) is not None:
+        message: Final[str] = f'{host.label} does not let {connection.user} in: {problem}'
+        raise RemoteError(message)
+
+    return connection
