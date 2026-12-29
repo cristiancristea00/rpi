@@ -16,6 +16,7 @@ from rpi.deploy.tasks.kernel import configure_kernel
 from rpi.deploy.tasks.memory import configure_memory
 from rpi.deploy.tasks.network import configure_network
 from rpi.deploy.tasks.packages import configure_packages
+from rpi.deploy.tasks.power import configure_power_button
 from rpi.deploy.tasks.resolver import configure_resolver, replace_broken_resolver
 from rpi.deploy.tasks.rex import configure_rex
 from rpi.deploy.tasks.shell import configure_shell
@@ -55,6 +56,7 @@ configure_docker()
 configure_tailscale()
 configure_rex(_SETTINGS.user)
 configure_updates(_SETTINGS.kernel_nights_of(_HOST))
+configure_power_button(_HOST.board)
 configure_shell(_HOST, _SETTINGS.user, _SETTINGS.dotfiles)
 join_tailscale(_HOST)
 # Last, because a failure ends the run, and the Raspberry Pi works without this change.

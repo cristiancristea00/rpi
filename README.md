@@ -88,6 +88,10 @@ three nights, unless you ran `compose <name> pull` yourself. A project that does
 not work with it gets its old images back. `compose <name> down` takes a project
 out.
 
+A short press of the button on a Raspberry Pi 5 shuts it down, and the next one
+starts it. While an update runs, the shutdown waits for its end, for up to an
+hour. Do not hold the button, which cuts the power at once.
+
 | Where        | Command                       | Purpose                               |
 | ------------ | ----------------------------- | ------------------------------------- |
 | Mac          | `uv run rpi check`            | Check the running system              |

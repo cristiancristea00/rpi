@@ -74,6 +74,15 @@ class Board(enum.StrEnum):
             case Board.Virtual:
                 return 'Virtual machine'
 
+    @property
+    def has_power_button(self) -> bool:
+        """Whether the board has a button that the system can react to."""
+        match self:
+            case Board.Rpi5 | Board.Virtual:
+                return True
+            case Board.Rpi4:
+                return False
+
 
 @final
 class KernelNights(enum.StrEnum):

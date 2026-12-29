@@ -59,3 +59,17 @@ def test_the_server_of_rex_cannot_hold_back_the_updates(configured: Installation
     assert 'Upgrading without the repositories that are out of reach' in log
     # What apk says at the end of an upgrade that worked.
     assert re.search(r'\] OK: .* packages$', log, re.MULTILINE), log
+
+
+def test_the_power_button_wins_over_a_restart(configured: Installation) -> None:
+    # With another name for the running kernel, it seems to have been replaced. The script of the button holds the lock.
+    log = configured.root_shell(r"""
+        mkdir /tmp/bin
+        printf '#!/bin/sh\necho 0.0.0-virt\n' > /tmp/bin/uname
+        chmod 755 /tmp/bin/uname
+        PATH="/tmp/bin:$PATH" flock /run/rpi-shutdown.lock nightly-update || true
+        rm -r /tmp/bin
+        tail -n 1 /var/log/rpi/update.log
+    """)
+
+    assert 'The power button was pressed, so the system shuts down instead of restarting' in log

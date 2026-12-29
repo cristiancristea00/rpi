@@ -8,8 +8,9 @@
 
 set -u
 
-: "${board:?}" "${boot_order:?}" "${has_boot_order:?}" "${has_fan:?}" "${kernel_nights:?}"
-: "${kernel_options:?}" "${tailscale_page:?}" "${tailscale_tag:?}" "${uses_wifi:?}"
+: "${board:?}" "${boot_order:?}" "${has_boot_order:?}" "${has_fan:?}"
+: "${has_power_button:?}" "${kernel_nights:?}" "${kernel_options:?}"
+: "${tailscale_page:?}" "${tailscale_tag:?}" "${uses_wifi:?}"
 # Empty if hosts.toml does not name one.
 : "${tailscale_address?}" "${wifi_address?}"
 
@@ -212,6 +213,16 @@ fan_is_controlled() {
     grep -hxE 'pwm-fan|gpio-fan' /sys/class/thermal/cooling_device*/type
 }
 
+# acpid opens the devices only when it starts, so its state alone does not tell
+# whether it would notice a press.
+button_is_watched() {
+    local pid
+
+    for pid in $(pidof acpid); do
+        find "/proc/$pid/fd" -type l -exec readlink {} \;
+    done | grep '^/dev/input/event'
+}
+
 # The service answers through a socket that wpa_cli creates. It does not run as
 # root, so it could not write to the socket without the umask.
 wifi_status() (
@@ -295,6 +306,10 @@ fi
 
 if [ "$has_fan" = yes ]; then
     check 'The temperature controls the fan' fan_is_controlled
+fi
+
+if [ "$has_power_button" = yes ]; then
+    check 'The power button is watched' button_is_watched
 fi
 
 if [ "$uses_wifi" = yes ]; then

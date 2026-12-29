@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Runs an Alpine virtual machine in QEMU, started from the same kind of medium as a Raspberry Pi."""
 
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, final
@@ -71,6 +71,7 @@ class VirtualMachine:
             disk: The kind of the empty drive, as the name it gets in the machine.
         """
         self._control_port: Final[int] = free_port()
+        self._process: subprocess.Popen[bytes] | None = None
         self.console: Final[Path] = directory / 'console.log'
         self._command: Final[Sequence[str]] = (
             *_build_command(directory, image=image, medium=medium, networks=networks, disk=disk),
@@ -87,6 +88,8 @@ class VirtualMachine:
     def running(self) -> Generator[None]:
         """Run the machine for the duration of the context."""
         with subprocess.Popen(self._command, stdin=subprocess.DEVNULL) as process:
+            self._process = process
+
             try:
                 yield
             finally:
@@ -99,6 +102,22 @@ class VirtualMachine:
 
     def connect_cable(self, network: str, *, connected: bool) -> None:
         """Plug in or unplug the cable of the network card called `network`."""
+        self._control('set_link', {'name': network, 'up': connected})
+
+    def press_power_button(self) -> None:
+        """Press the power button for a moment. What happens then is up to the system."""
+        self._control('system_powerdown', {})
+
+    def wait_until_off(self, *, timeout: float) -> None:
+        """Wait until the system has shut down, after which the machine cannot be used any more.
+
+        Raises:
+            subprocess.TimeoutExpired: It still runs after `timeout` seconds.
+        """
+        assert self._process is not None, 'the machine was not started'
+        self._process.wait(timeout)
+
+    def _control(self, command: str, arguments: Mapping[str, object]) -> None:
         with (
             socket.create_connection(('127.0.0.1', self._control_port), timeout=10) as connection,
             connection.makefile('rw') as control,
@@ -106,8 +125,8 @@ class VirtualMachine:
             # QEMU greets first, and it accepts commands only after this one.
             control.readline()
 
-            for name, arguments in (('qmp_capabilities', {}), ('set_link', {'name': network, 'up': connected})):
-                control.write(json.dumps({'execute': name, 'arguments': arguments}) + '\n')
+            for request in ({'execute': 'qmp_capabilities'}, {'execute': command, 'arguments': dict(arguments)}):
+                control.write(json.dumps(request) + '\n')
                 control.flush()
 
                 # It also reports events of the machine, at any time.

@@ -58,6 +58,7 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
                     'yes' if host.board is Board.Virtual or has_wanted_order(bootloader, host.board) else 'no'
                 ),
                 'has_fan': 'no' if host.fan is None else 'yes',
+                'has_power_button': 'yes' if host.board.has_power_button else 'no',
                 'kernel_nights': settings.kernel_nights_of(host),
                 'kernel_options': ' '.join(kernel_options(host.board)),
                 'tailscale_address': host.tailscale_address or '',

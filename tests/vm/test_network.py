@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
 
+import subprocess
 import time
+
+import pytest
 
 from rpi.network import render_interfaces
 from rpi.settings import load_settings
@@ -57,3 +60,43 @@ def test_everything_comes_back_after_a_restart(configured: Installation) -> None
 
     assert 'chain from_outside' in configured.root_shell('nft list table inet host')
     require_no_change(configured.rpi('apply'))
+
+
+def test_the_power_button_works_without_its_log(configured: Installation) -> None:
+    # The script would wait for ten minutes until everything is ended.
+    configured.root_shell(r"""
+        mkdir /tmp/bin
+        printf '#!/bin/sh\ntouch /tmp/off\n' > /tmp/bin/poweroff
+        chmod 755 /tmp/bin/poweroff
+        mv /var/log/rpi /var/log/moved
+        PATH="/tmp/bin:$PATH" timeout 5 /etc/acpi/PWRF/00000080 || true
+        # What it was waiting with would keep the locks.
+        pkill -x sleep || true
+        mv /var/log/moved /var/log/rpi
+        rm -r /tmp/bin
+        ls /tmp/off
+    """)
+
+
+def test_the_power_button_waits_for_an_update(configured: Installation) -> None:
+    # The last test in this file, because the machine is off after it.
+    configured.root_shell("""
+        (flock 9; sleep 3600 & echo $! > /tmp/update; wait) 9> /run/rpi-update.lock > /dev/null 2>&1 &
+        timeout 30 sh -c 'until [ -s /tmp/update ]; do sleep 1; done'
+    """)
+    configured.machine.press_power_button()
+    configured.root_shell("""
+        timeout 30 sh -c "until grep 'Waiting for the update' /var/log/rpi/maintenance.log; do sleep 1; done"
+    """)
+    # It changes nothing to press it again.
+    configured.machine.press_power_button()
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        configured.machine.wait_until_off(timeout=5)
+
+    log = configured.root_shell('cat /var/log/rpi/maintenance.log')
+
+    assert log.count('The power button was pressed') == 1, log
+    assert 'Shutting down' not in log
+    configured.root_shell('kill "$(cat /tmp/update)"')
+    configured.machine.wait_until_off(timeout=90)

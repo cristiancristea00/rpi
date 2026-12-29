@@ -116,8 +116,17 @@ fi
 if kernel_was_replaced; then
     case $restart in
         yes)
-            log INFO 'Restarting for the new kernel'
-            reboot
+            # The script of the power button holds this lock while it waits for
+            # this one to end. Only a press after this line comes too late, and
+            # the system restarts. The file is not created here, where everyone
+            # could open it, hold the lock, and so disable the button.
+            if [ -e /run/rpi-shutdown.lock ] &&
+                ! flock -n /run/rpi-shutdown.lock true; then
+                log INFO 'The power button was pressed, so the system shuts down instead of restarting'
+            else
+                log INFO 'Restarting for the new kernel'
+                reboot
+            fi
             ;;
         no) log WARNING "Restart $(hostname) to use the new kernel" ;;
     esac

@@ -1,0 +1,41 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Shuts the system down when the power button is pressed. acpid starts this for
+# every press. It replaces the script of Alpine, which does not wait for the
+# nightly update: an interrupted upgrade could leave a kernel that does not start.
+
+set -u
+
+log_name=power-button
+# shellcheck source=../../../usr/local/lib/rpi/log.sh
+. /usr/local/lib/rpi/log.sh
+
+# The button has to work without its log too, as on a drive that has become
+# read-only. A redirection that fails ends the shell if it belongs to "exec" or ":".
+log_file=/var/log/rpi/maintenance.log
+if { true >> "$log_file"; } 2> /dev/null; then exec >> "$log_file" 2>&1; fi
+
+# While somebody holds this lock, the nightly update does not restart the system.
+# Another press finds it taken.
+exec 8> /run/rpi-shutdown.lock
+flock -n 8 || exit 0
+
+log INFO 'The power button was pressed'
+exec 9> /run/rpi-update.lock
+
+if ! flock -n 9; then
+    log INFO 'Waiting for the update to end, for at most an hour'
+    timeout 3600 flock 9 ||
+        log WARNING 'The update has not ended, and is interrupted'
+fi
+
+log INFO 'Shutting down'
+poweroff
+
+# That returns at once. Until this script is ended with everything else, its locks
+# keep an update from starting.
+sleep 600
+log ERROR 'The system did not shut down'

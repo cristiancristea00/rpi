@@ -32,6 +32,7 @@ services='/usr/sbin/sshd:sshd
 /usr/bin/dockerd:docker
 /usr/bin/containerd:docker
 /sbin/syslogd:syslog
+/sbin/acpid:acpid
 /usr/sbin/crond:crond'
 
 is_kernel_night() {
