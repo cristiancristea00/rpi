@@ -116,6 +116,10 @@ def test_one_failure_does_not_keep_the_others_from_being_recorded(
             ['joined without tag:rpi5', 'should have the address 100.64.0.5'],
         ),
         ({'BackendState': 'Running', 'Self': {'TailscaleIPs': ['100.64.0.5']}}, ['joined without tag:rpi5']),
+        (
+            {'BackendState': 'NeedsMachineAuth', 'Self': {'TailscaleIPs': ['100.98.1.2']}},
+            ['has joined Tailscale and waits for your approval: https://console.tailscale.com/admin/machines'],
+        ),
         ({'BackendState': 'NeedsLogin'}, ['is not connected to Tailscale']),
         (None, ['is not connected to Tailscale']),
     ],

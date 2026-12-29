@@ -19,6 +19,7 @@ from rpi.paths import SSH_CONFIGURATION_FILE
 from rpi.quoting import shell
 from rpi.remote import Connection, RemoteError
 from rpi.settings import HostSettings, KernelNights, Settings
+from rpi.tailscale import MACHINES_PAGE, JoinedState
 
 
 __all__ = ['BOOTLOADER_NOTE', 'RESTART_MARKER', 'ApplyError', 'apply']
@@ -125,9 +126,15 @@ def _report_tailscale(connection: Connection, host: HostSettings) -> None:
         connection.run('tailscale status --json --peers=false 2> /dev/null || true\n') or '{}'
     )
 
-    if status.get('BackendState') != 'Running':
-        _LOGGER.warning('%s is not connected to Tailscale', host.label)
-        return
+    match status.get('BackendState'):
+        case JoinedState.Running:
+            pass
+        case JoinedState.NeedsApproval:
+            _LOGGER.warning('%s has joined Tailscale and waits for your approval: %s', host.label, MACHINES_PAGE)
+            return
+        case _:
+            _LOGGER.warning('%s is not connected to Tailscale', host.label)
+            return
 
     own: Final[_TailscaleNode] = cast('_TailscaleNode', status['Self'])
     tags: Final[Sequence[str]] = own.get('Tags') or ()

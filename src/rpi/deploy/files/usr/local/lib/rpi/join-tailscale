@@ -1,0 +1,42 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Usage: join-tailscale KEY_FILE HOST_NAME. Joins Tailscale with the auth key from
+# the input, which is in KEY_FILE only meanwhile.
+#
+# "tailscale up" waits until the machine can use the network. If the owner still
+# has to approve it, that can take days, so this script ends before.
+
+set -u
+
+key_file=$1
+host_name=$2
+client=
+
+# Usage: clean_up. Leaves neither the key nor a waiting client behind.
+clean_up() {
+    rm -f "$key_file"
+    [ -z "$client" ] || kill "$client" 2> /dev/null
+}
+
+umask 077
+trap clean_up EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$key_file"
+
+tailscale up --auth-key="file:$key_file" --accept-dns=false \
+    --hostname="$host_name" --timeout=60s &
+client=$!
+
+while kill -0 "$client" 2> /dev/null; do
+    if tailscale status --json --peers=false 2> /dev/null |
+        grep -q '"BackendState": "NeedsMachineAuth"'; then
+        exit 0
+    fi
+
+    sleep 1
+done
+
+wait "$client"

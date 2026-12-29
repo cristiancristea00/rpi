@@ -16,12 +16,14 @@ from rpi.deploy.common import install_file, run_service
 from rpi.keychain import KeychainItem, has_secret, read_secret, tailscale_key
 from rpi.quoting import shell
 from rpi.settings import HostSettings
+from rpi.tailscale import JoinedState
 
 
 __all__ = ['configure_tailscale', 'join_tailscale']
 
 _LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 _KEY_FILE: Final[str] = '/run/rpi-tailscale-key'
+_SCRIPT: Final[str] = '/usr/local/lib/rpi/join-tailscale'
 _CONFIGURATION: Final[str] = '/etc/conf.d/tailscale'
 
 
@@ -55,15 +57,10 @@ def join_tailscale(settings: HostSettings) -> None:
         )
         return
 
+    install_file(_SCRIPT, mode='755')
     server.shell(
         name='Join Tailscale',
-        commands=[
-            shell(
-                t'umask 077; cat > {_KEY_FILE}; '
-                t'tailscale up --auth-key=file:{_KEY_FILE} --accept-dns=false --hostname={settings.name} '
-                t'--timeout=60s; status=$?; rm -f {_KEY_FILE}; exit $status'
-            )
-        ],
+        commands=[shell(t'{_SCRIPT} {_KEY_FILE} {settings.name}')],
         _stdin=read_secret(item),
     )
 
@@ -72,4 +69,4 @@ def _is_joined() -> bool:
     # Empty before the first run has installed Tailscale.
     status: Final[str | None] = host.get_fact(Command, 'tailscale status --json --peers=false 2> /dev/null || true')
 
-    return bool(status) and json.loads(status or '{}').get('BackendState') == 'Running'
+    return json.loads(status or '{}').get('BackendState') in JoinedState

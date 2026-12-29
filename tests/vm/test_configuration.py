@@ -9,9 +9,10 @@ import subprocess
 import pytest
 
 from rpi.algorithms import supported_host_key_types
+from rpi.quoting import shell
 from rpi.remote import Connection, RemoteError
 from rpi.secrets import change_password
-from tests.system import require_no_change
+from tests.system import Environment, require_no_change, run_rpi
 from tests.vm.conftest import SERVICES, Installation
 
 
@@ -61,6 +62,46 @@ def test_only_tailscale_is_missing(configured: Installation) -> None:
     )
 
     assert problems == ['Tailscale is connected', 'Tailscale knows it as tag:vm']
+
+
+def test_a_machine_that_waits_for_approval_is_no_error(configured: Installation) -> None:
+    # The tests have no network to join, so this answers like Tailscale does before and after a key was used.
+    stand_in = r"""#!/bin/sh
+        case $1 in
+            up) touch /run/joined; echo 'To approve your machine, visit (as admin):' >&2; exec sleep 60 ;;
+            status)
+                state=NeedsLogin
+                [ ! -e /run/joined ] || state=NeedsMachineAuth
+                printf '{\n  "BackendState": "%s"\n}\n' "$state"
+                ;;
+        esac
+    """
+    configured.root_shell(
+        shell(t'mv /usr/bin/tailscale /root/tailscale; printf %s {stand_in} > /usr/bin/tailscale; ')
+        + 'chmod 755 /usr/bin/tailscale'
+    )
+    environment = Environment({**configured.environment, 'RPI_SECRET_TAILSCALE_KEY_VM': 'tskey-auth-test'})
+    page = 'https://console.tailscale.com/admin/machines'
+
+    try:
+        output = run_rpi(('apply',), environment)
+
+        assert 'Changed    Tailscale network: Join Tailscale' in output
+        assert f'[WARNING] [apply] Virtual machine (vm) has joined Tailscale and waits for your approval: {page}' in (
+            output
+        )
+        assert '[ERROR]' not in output
+        configured.root_shell('[ ! -e /run/rpi-tailscale-key ]')
+        # The key works only once.
+        require_no_change(run_rpi(('apply',), environment))
+        checked = configured.rpi('check')
+
+        assert f'[WARNING] [check] Tailscale waits for your approval: {page}' in checked
+        assert 'Virtual machine (vm) is in the wanted state' in checked
+        # What the description says already.
+        assert 'The kernel is upgraded every night\n' in checked
+    finally:
+        configured.root_shell('mv /root/tailscale /usr/bin/tailscale; rm -f /run/joined')
 
 
 def test_the_wrong_nights_for_kernels_are_noticed(configured: Installation) -> None:

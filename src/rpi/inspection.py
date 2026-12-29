@@ -12,6 +12,7 @@ from rpi.errors import RpiError
 from rpi.installer import user_connection
 from rpi.remote import Connection, RemoteError, load_script, log_variables
 from rpi.settings import Board, HostSettings, Settings
+from rpi.tailscale import MACHINES_PAGE
 
 
 __all__ = ['CheckError', 'check', 'measure']
@@ -59,6 +60,7 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
                 'kernel_nights': settings.kernel_nights_of(host),
                 'kernel_options': ' '.join(kernel_options(host.board)),
                 'tailscale_address': host.tailscale_address or '',
+                'tailscale_page': MACHINES_PAGE,
                 'tailscale_tag': host.tailscale_tag,
                 'uses_wifi': 'yes' if host.wifi else 'no',
                 'wifi_address': host.wifi_address or '',

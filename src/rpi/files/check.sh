@@ -9,7 +9,7 @@
 set -u
 
 : "${board:?}" "${boot_order:?}" "${has_boot_order:?}" "${has_fan:?}" "${kernel_nights:?}"
-: "${kernel_options:?}" "${tailscale_tag:?}" "${uses_wifi:?}"
+: "${kernel_options:?}" "${tailscale_page:?}" "${tailscale_tag:?}" "${uses_wifi:?}"
 # Empty if hosts.toml does not name one.
 : "${tailscale_address?}" "${wifi_address?}"
 
@@ -232,11 +232,16 @@ esac
 
 check "The kernel is upgraded $nights" has_kernel_nights
 
-check 'Tailscale is connected' tailscale_is_connected
-check "Tailscale knows it as $tailscale_tag" tailscale_has_tag
+# If Tailscale does not run, the check below says so.
+if [ "$(tailscale_state 2> /dev/null)" = NeedsMachineAuth ]; then
+    log WARNING "Tailscale waits for your approval: $tailscale_page"
+else
+    check 'Tailscale is connected' tailscale_is_connected
+    check "Tailscale knows it as $tailscale_tag" tailscale_has_tag
 
-if [ -n "$tailscale_address" ]; then
-    check "Tailscale has given it $tailscale_address" tailscale_has_address
+    if [ -n "$tailscale_address" ]; then
+        check "Tailscale has given it $tailscale_address" tailscale_has_address
+    fi
 fi
 
 containers_come_back ||

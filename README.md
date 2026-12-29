@@ -20,10 +20,11 @@ You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/), and GnuPG
    [below](#tailscale).
 3. Create a single-use
    [auth key](https://console.tailscale.com/admin/settings/keys) for each
-   Raspberry Pi, with the tag of its name, such as `tag:rpi5`, and store all
-   secrets in the macOS Keychain: `uv run rpi secrets`. It asks for the Wi-Fi
-   passphrase if one of them uses Wi-Fi, and for a password and a key for each
-   Raspberry Pi. Run it again to replace one: Enter keeps what is stored, and
+   Raspberry Pi, with the tag of its name, such as `tag:rpi5`, and with
+   "Pre-approved" if you use device approval. Store all secrets in the macOS
+   Keychain: `uv run rpi secrets`. It asks for the Wi-Fi passphrase if one of
+   them uses Wi-Fi, and for a password and a key for each Raspberry Pi. Run it
+   again to replace one: Enter keeps what is stored, and
    `uv run rpi secrets rpi5` asks only for those of `rpi5`. A new password is
    set on an installed Raspberry Pi as well.
 4. Download and verify Alpine: `uv run rpi image`.
@@ -45,9 +46,10 @@ Then, for each Raspberry Pi, here `rpi5`:
    user or host name needs a new installation. Leave the power on meanwhile,
    because the first run may also write the bootloader. If that is interrupted,
    the bootloader image "SD Card Boot" of Raspberry Pi Imager repairs it.
-9. Give it the `tailscale_address` from `hosts.toml` in the
-   [admin console](https://console.tailscale.com/admin/machines), under "Edit
-   machine IPv4", and check everything: `uv run rpi check rpi5`.
+9. In the [admin console](https://console.tailscale.com/admin/machines),
+   approve it if `rpi apply` says that it waits for that, and give it the
+   `tailscale_address` from `hosts.toml` under "Edit machine IPv4". Then check
+   everything: `uv run rpi check rpi5`.
 
 Back up `hosts.toml` and `state/`. Without the host keys in `state/`, nothing
 can connect to the Raspberry Pis any more.
