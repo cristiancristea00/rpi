@@ -6,8 +6,9 @@ Every mistake is reported by the full name of its key, because a wrong value wou
 Pi that is already half configured.
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Final, TypeIs, final
 
@@ -22,18 +23,28 @@ from rpi.errors import RpiError
 
 
 __all__ = [
+    'FAN_STEPS',
     'Board',
+    'ConnectorFan',
     'DotfilesSettings',
+    'Fan',
+    'FanStep',
     'HostSettings',
     'KernelNights',
+    'PoeFan',
+    'PwmFan',
     'Settings',
     'SettingsError',
     'SiteSettings',
+    'SwitchedFan',
     'UserSettings',
     'WifiSettings',
     'load_settings',
     'parse_settings',
 ]
+
+# As many speeds as the kernel knows for a fan, apart from off.
+FAN_STEPS: Final[int] = 4
 
 
 @final
@@ -99,6 +110,52 @@ class DotfilesSettings:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True)
+class FanStep:
+    """How fast a fan runs from a temperature on."""
+
+    temperature: Final[int]  # In degrees Celsius.
+    speed: Final[int]  # In percent.
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConnectorFan:
+    """A fan on the fan connector of a Raspberry Pi 5. Without a curve, it keeps the one of the firmware."""
+
+    curve: Final[tuple[FanStep, ...]]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SwitchedFan:
+    """A fan that a GPIO pin turns on at a temperature in degrees Celsius, and off again when it is 10 degrees lower."""
+
+    pin: Final[int]
+    temperature: Final[int]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PwmFan:
+    """A fan whose speed a GPIO pin of a Raspberry Pi 4 sets. Without a curve, it keeps the one of the kernel."""
+
+    pin: Final[int]
+    curve: Final[tuple[FanStep, ...]]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PoeFan:
+    """The fan of a PoE or PoE+ HAT, which runs faster from each temperature on. The HAT decides how fast."""
+
+    temperatures: Final[tuple[int, ...]]  # In degrees Celsius.
+
+
+type Fan = ConnectorFan | SwitchedFan | PwmFan | PoeFan
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
 class HostSettings:
     """One Raspberry Pi."""
 
@@ -111,6 +168,7 @@ class HostSettings:
     kernel_nights: Final[KernelNights]
     clock_battery: Final[bool]
     wifi: Final[bool]
+    fan: Final[Fan | None]
 
     @property
     def boots_from_nvme(self) -> bool:
@@ -143,6 +201,16 @@ class Settings:
         raise SettingsError(message)
 
 
+@final
+class _FanType(enum.StrEnum):
+    """What `type` in the table of a fan can be."""
+
+    Connector = 'connector'
+    Switched = 'switched'
+    Pwm = 'pwm'
+    Poe = 'poe'
+
+
 _HOST_NAME: Final[re.Pattern[str]] = re.compile(r'[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?')
 _ADDRESS: Final[re.Pattern[str]] = re.compile(r'[A-Za-z0-9:][A-Za-z0-9.:-]*')
 _USER_NAME: Final[re.Pattern[str]] = re.compile(r'[a-z_][a-z0-9_-]{0,31}')
@@ -160,6 +228,24 @@ _LENGTH_BYTES: Final[int] = 4
 _LONGEST_SSID: Final[int] = 32
 _HIGHEST_PORT: Final[int] = 65_535
 _SSH_PORT: Final[int] = 22
+
+_FAN_BOARDS: Final[frozendict[_FanType, tuple[Board, ...]]] = frozendict(
+    {
+        _FanType.Connector: (Board.Pi5,),
+        _FanType.Switched: (Board.Pi4, Board.Pi5),
+        # The kernel's description of this fan names the pins in a way that only a Raspberry Pi 4 understands.
+        _FanType.Pwm: (Board.Pi4,),
+        _FanType.Poe: (Board.Pi4,),
+    }
+)
+# The first two pins are for the memory of a HAT.
+_FAN_PINS: Final[range] = range(2, 28)
+# The pins on which the hardware can set a speed.
+_PWM_PINS: Final[frozenset[int]] = frozenset({12, 13, 18, 19})
+# A Raspberry Pi slows itself down from 80 degrees on, so a fan that starts later would be of no use.
+_FAN_TEMPERATURES: Final[range] = range(30, 81)
+_TEMPERATURE_FORM: Final[str] = 'degrees Celsius from 30 to 80'
+_FAN_SPEEDS: Final[range] = range(1, 101)
 
 
 @final
@@ -388,17 +474,20 @@ def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings
 
     ports: Final[tuple[int, ...]] = _take_list(table, 'container_ports', int, default=[])
     _require_all(ports, _is_port, name=table.name_of('container_ports'), expected='port numbers')
+    board: Final[Board] = table.take_choice('board', Board)
+    fan_table: Final[_Table | None] = table.take_optional_table('fan')
 
     host: Final[HostSettings] = HostSettings(
         name=name,
         address=table.take_text('address', form=_ADDRESS, expected='a host name or an IP address'),
         port=table.take('port', int, default=_SSH_PORT),
-        board=table.take_choice('board', Board),
+        board=board,
         disk=table.take_text('disk', form=_DISK, expected='a whole disk, such as "/dev/nvme0n1"'),
         container_ports=ports,
         kernel_nights=table.take_choice('kernel_nights', KernelNights),
         clock_battery=table.take('clock_battery', bool, default=False),
         wifi=table.take('wifi', bool, default=False),
+        fan=None if fan_table is None else _parse_fan(fan_table, board=board),
     )
     _require_all((host.port,), _is_port, name=table.name_of('port'), expected='a port number')
 
@@ -413,6 +502,89 @@ def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings
     table.finish()
 
     return host
+
+
+def _parse_fan(table: _Table, *, board: Board) -> Fan:
+    fan_type: Final[_FanType] = table.take_choice('type', _FanType)
+    boards: Final[tuple[Board, ...]] = _FAN_BOARDS[fan_type]
+
+    if board not in boards:
+        known: Final[str] = ' or '.join(repr(known.value) for known in boards)
+        message: Final[str] = f'{table.name_of("type")} is {fan_type.value!r}, which needs the board {known}'
+        raise SettingsError(message)
+
+    fan: Final[Fan] = _take_fan(table, fan_type)
+    table.finish()
+
+    return fan
+
+
+def _take_fan(table: _Table, fan_type: _FanType) -> Fan:
+    match fan_type:
+        case _FanType.Connector:
+            return ConnectorFan(curve=_take_curve(table))
+        case _FanType.Switched:
+            return SwitchedFan(
+                pin=_take_number(table, 'pin', _FAN_PINS, expected='a GPIO number from 2 to 27'),
+                temperature=_take_temperature(table),
+            )
+        case _FanType.Pwm:
+            return PwmFan(
+                pin=_take_number(table, 'pin', _PWM_PINS, expected='GPIO 12, 13, 18, or 19'), curve=_take_curve(table)
+            )
+        case _FanType.Poe:
+            return PoeFan(temperatures=_take_temperatures(table))
+
+
+def _take_curve(table: _Table) -> tuple[FanStep, ...]:
+    name: Final[str] = table.name_of('curve')
+    steps: Final[tuple[FanStep, ...]] = tuple(
+        _parse_step(_Table(values, path=f'{name}[{index}]'))
+        for index, values in enumerate(_take_list(table, 'curve', dict, default=[]))
+    )
+
+    if len(steps) > FAN_STEPS:
+        message = f'{name} must have at most {FAN_STEPS} steps'
+        raise SettingsError(message)
+
+    if any(later.temperature <= step.temperature or later.speed < step.speed for step, later in pairwise(steps)):
+        message = f'{name} must get hotter with each step, and never slower'
+        raise SettingsError(message)
+
+    return steps
+
+
+def _parse_step(table: _Table) -> FanStep:
+    step: Final[FanStep] = FanStep(
+        temperature=_take_temperature(table),
+        speed=_take_number(table, 'speed', _FAN_SPEEDS, expected='a percentage from 1 to 100'),
+    )
+    table.finish()
+
+    return step
+
+
+def _take_temperatures(table: _Table) -> tuple[int, ...]:
+    name: Final[str] = table.name_of('temperatures')
+    temperatures: Final[tuple[int, ...]] = _take_list(table, 'temperatures', int)
+    _require_all(temperatures, _FAN_TEMPERATURES.__contains__, name=name, expected=_TEMPERATURE_FORM)
+
+    if len(temperatures) != FAN_STEPS or any(later <= earlier for earlier, later in pairwise(temperatures)):
+        message: Final[str] = f'{name} must hold {FAN_STEPS} temperatures, each higher than the one before'
+        raise SettingsError(message)
+
+    return temperatures
+
+
+def _take_temperature(table: _Table) -> int:
+    return _take_number(table, 'temperature', _FAN_TEMPERATURES, expected=_TEMPERATURE_FORM)
+
+
+def _take_number(table: _Table, key: str, choices: Container[int], *, expected: str) -> int:
+    number: Final[int] = table.take(key, int)
+    _require_all((number,), choices.__contains__, name=table.name_of(key), expected=expected)
+
+    return number
 
 
 def _take_list[Item](

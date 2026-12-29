@@ -50,6 +50,7 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
                 **log_variables('check'),
                 'board': host.board,
                 'has_boot_order': 'yes' if has_boot_order else 'no',
+                'has_fan': 'no' if host.fan is None else 'yes',
                 'kernel_options': ' '.join(kernel_options(host.board)),
                 'uses_wifi': 'yes' if host.wifi else 'no',
             },

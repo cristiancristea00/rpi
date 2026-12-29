@@ -78,6 +78,9 @@ from NVMe; `rpi check` tells whether it does. If you installed from another
 drive, take that one out, because it would start instead, also when the nightly
 update restarts the Raspberry Pi.
 
+Fans on the fan connector of a Raspberry Pi 5, on a GPIO pin, and on a PoE HAT
+can be set in `hosts.toml`. `health` shows how fast they run.
+
 `abbr --list` shows the short forms, such as `dcupd` for
 `sudo docker compose up --detach`.
 

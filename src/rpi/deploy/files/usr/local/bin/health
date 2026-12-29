@@ -23,8 +23,18 @@ printf 'Temperature  %s\n' "$(firmware measure_temp | sed "s/'/ °/")"
 printf 'Processor    %s MHz\n' "$(($(firmware measure_clock arm) / 1000000))"
 printf 'Core voltage %s\n' "$(firmware measure_volts core | sed 's/V/ V/')"
 
-for fan in /sys/class/hwmon/hwmon*/fan1_input; do
-    [ ! -r "$fan" ] || printf 'Fan          %s rpm\n' "$(cat "$fan")"
+for device in /sys/class/hwmon/hwmon*; do
+    case $(cat "$device/name") in
+        # Only a fan with a cable for it reports how fast it really is.
+        pwmfan) revolutions=$(cat "$device/fan1_input" 2> /dev/null || true) ;;
+        # This driver reports a number that somebody made up for all fans.
+        gpio_fan) revolutions= ;;
+        *) continue ;;
+    esac
+
+    # From 0 to 255.
+    speed=$((($(cat "$device/pwm1") * 100 + 127) / 255))
+    printf 'Fan          %s %%%s\n' "$speed" "${revolutions:+, $revolutions rpm}"
 done
 
 flags=$(($(firmware get_throttled)))

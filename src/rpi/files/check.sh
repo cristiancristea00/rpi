@@ -8,7 +8,8 @@
 
 set -u
 
-: "${board:?}" "${has_boot_order:?}" "${kernel_options:?}" "${uses_wifi:?}"
+: "${board:?}" "${has_boot_order:?}" "${has_fan:?}" "${kernel_options:?}"
+: "${uses_wifi:?}"
 
 failures=0
 
@@ -108,6 +109,11 @@ if [ "$board" != virtual ]; then
     check 'Yama is active' grep -q yama /sys/kernel/security/lsm
     check 'The power supply and the temperature are fine' \
         test "$(vcgencmd get_throttled)" = throttled=0x0
+fi
+
+if [ "$has_fan" = yes ]; then
+    check 'The temperature controls the fan' \
+        grep -qxE 'pwm-fan|gpio-fan' /sys/class/thermal/cooling_device*/type
 fi
 
 if [ "$uses_wifi" = yes ]; then

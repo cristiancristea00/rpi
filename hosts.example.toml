@@ -66,6 +66,19 @@ wifi = true
 # 5. This also charges it, so leave it off for a battery that is not rechargeable.
 clock_battery = false
 
+# The fan. Without this table, one on the fan connector of a Raspberry Pi 5 runs
+# as Raspberry Pi intended, as does one on a PoE HAT, and one on a GPIO pin stays
+# off. The curve has up to four steps: the speed in percent from a temperature in
+# degrees Celsius on. The fan goes back a step, or off, when it is 5 degrees
+# colder again. Without a curve, the defaults stay.
+# [hosts.pi5.fan]
+# type = "connector"
+# curve = [
+#     { temperature = 50, speed = 30 },
+#     { temperature = 65, speed = 60 },
+#     { temperature = 75, speed = 100 },
+# ]
+
 [hosts.pi4]
 address = "192.168.1.40"
 board = "pi4"
@@ -73,3 +86,21 @@ disk = "/dev/sda"
 container_ports = []
 kernel_nights = "odd"
 wifi = false
+
+# A fan that is on or off, such as the official Case Fan of a Raspberry Pi 4. It
+# stops when it is 10 degrees colder again. The pin is a GPIO number.
+# [hosts.pi4.fan]
+# type = "switched"
+# pin = 14
+# temperature = 60
+
+# A fan with a speed, on GPIO 12, 13, 18, or 19 of a Raspberry Pi 4. It can have a
+# curve like the one above.
+# [hosts.pi4.fan]
+# type = "pwm"
+# pin = 18
+
+# The fan of a PoE or PoE+ HAT. It runs faster from each of these on.
+# [hosts.pi4.fan]
+# type = "poe"
+# temperatures = [40, 45, 50, 55]

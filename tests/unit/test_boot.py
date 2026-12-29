@@ -2,8 +2,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from typing import Final
 
+import copy
+
+import pytest
+
 from rpi.boot import kernel_options, merge_firmware_block, merge_kernel_options, render_firmware_settings
-from rpi.settings import Board, Settings
+from rpi.settings import (
+    Board,
+    ConnectorFan,
+    Fan,
+    FanStep,
+    PoeFan,
+    PwmFan,
+    Settings,
+    SwitchedFan,
+)
 
 
 # What Alpine's installer writes.
@@ -35,6 +48,62 @@ def test_a_changed_option_replaces_its_old_value() -> None:
 def test_pcie_is_on_only_for_an_nvme_drive(settings: Settings) -> None:
     assert 'dtparam=pciex1' in render_firmware_settings(settings.host('pi5')).splitlines()
     assert 'dtparam=pciex1' not in render_firmware_settings(settings.host('pi4')).splitlines()
+
+
+@pytest.mark.parametrize(
+    ('name', 'fan', 'before', 'after'),
+    [
+        ('pi4', None, [], []),
+        ('pi5', ConnectorFan(curve=()), ['dtparam=cooling_fan=on'], []),
+        (
+            'pi5',
+            ConnectorFan(curve=(FanStep(temperature=50, speed=30), FanStep(temperature=70, speed=100))),
+            [
+                'dtparam=cooling_fan=on',
+                'dtparam=fan_temp0=50000',
+                'dtparam=fan_temp0_speed=76',
+                # The levels that the curve does not have keep the speed of its last step.
+                'dtparam=fan_temp1=70000',
+                'dtparam=fan_temp1_speed=255',
+                'dtparam=fan_temp2=70000',
+                'dtparam=fan_temp2_speed=255',
+                'dtparam=fan_temp3=70000',
+                'dtparam=fan_temp3_speed=255',
+            ],
+            [],
+        ),
+        ('pi4', SwitchedFan(pin=17, temperature=60), [], ['dtoverlay=gpio-fan,gpiopin=17,temp=60000']),
+        # The serial port uses this pin.
+        ('pi4', SwitchedFan(pin=14, temperature=60), [], ['enable_uart=0', 'dtoverlay=gpio-fan,gpiopin=14,temp=60000']),
+        ('pi4', PwmFan(pin=18, curve=()), [], ['dtoverlay=pwm-fan,fan_gpio_18']),
+        (
+            'pi4',
+            PoeFan(temperatures=(40, 50, 60, 70)),
+            [
+                f'dtparam=poe_fan_temp{level}={temperature}'
+                for level, temperature in enumerate((40000, 50000, 60000, 70000))
+            ],
+            [],
+        ),
+    ],
+)
+def test_a_fan_is_set_where_its_parameters_are_known(
+    settings: Settings, name: str, fan: Fan | None, before: list[str], after: list[str]
+) -> None:
+    text = render_firmware_settings(copy.replace(settings.host(name), fan=fan))
+    lines = [line for line in text.splitlines() if not line.startswith('#') and line != 'dtparam=pciex1']
+
+    # An overlay ends what `dtparam` sets for the board or a HAT before it, and starts what it sets for the overlay.
+    assert lines == [*before, 'dtoverlay=disable-bt', *after]
+
+
+def test_the_curve_of_a_pwm_fan_follows_its_overlay(settings: Settings) -> None:
+    fan = PwmFan(pin=12, curve=(FanStep(temperature=45, speed=40),))
+    lines = render_firmware_settings(copy.replace(settings.host('pi4'), fan=fan)).splitlines()
+    start = lines.index('dtoverlay=pwm-fan,fan_gpio_12')
+
+    assert lines[start + 1 : start + 3] == ['dtparam=fan_temp0=45000', 'dtparam=fan_temp0_speed=102']
+    assert len(lines[start + 1 :]) == 8
 
 
 def test_the_firmware_settings_follow_alpines_own() -> None:
