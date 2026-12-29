@@ -58,6 +58,11 @@ is_outdated() {
     return 1
 }
 
+# Usage: free_space DIRECTORY. In MB.
+free_space() {
+    df -Pm "$1" | awk 'NR == 2 { print $4 }'
+}
+
 # Whether a new kernel can be stored. Without the boot partition, it would go to
 # the wrong drive while its modules replace the ones of the old kernel, which
 # would then start without a firewall and without Wi-Fi.
@@ -70,9 +75,11 @@ boot_is_ready() {
 
     # The new files are written before the old ones are deleted.
     if [ "$(df -Pk /boot | awk 'NR == 2 { print $4 }')" -lt 131072 ]; then
-        log ERROR 'The boot partition is full; the kernel stays as it is'
+        log ERROR "The boot partition is full, with $(free_space /boot) MB free; the kernel stays as it is"
         return 1
     fi
+
+    log INFO "The boot partition has $(free_space /boot) MB free"
 }
 
 # Whether Alpine's own repositories can be reached.
@@ -118,9 +125,14 @@ upgrade() {
 
 failed=0
 held=$boot_packages
+began=$(uptime_seconds)
+log INFO "There are $(apk info 2> /dev/null | wc -l) packages, and $(free_space /) MB free on the drive"
 
 if is_kernel_night; then
+    log INFO 'The kernel may be upgraded tonight'
     if boot_is_ready; then held=; else failed=1; fi
+else
+    log INFO "The kernel is upgraded only on nights with an $kernel_nights date"
 fi
 
 if [ -z "$held" ]; then
@@ -132,6 +144,7 @@ else
     upgrade --ignore $held
 fi
 
+log INFO "The packages were upgraded after $(seconds_since "$began")"
 restarted=
 
 for entry in $services; do
@@ -143,7 +156,9 @@ for entry in $services; do
     if is_outdated "$program"; then
         log INFO "Restarting $service, which uses replaced files"
 
-        if ! logged rc-service "$service" restart; then
+        if logged rc-service "$service" restart; then
+            log INFO "$service runs with the new files"
+        else
             log ERROR "$service did not restart"
             failed=1
         fi
@@ -151,5 +166,8 @@ for entry in $services; do
         restarted="$restarted $service"
     fi
 done
+
+[ -n "$restarted" ] || log INFO 'No service uses replaced files'
+log INFO "The system was updated in $(seconds_since "$began")"
 
 exit "$failed"

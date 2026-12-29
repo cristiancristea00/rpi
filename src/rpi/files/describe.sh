@@ -21,6 +21,7 @@ firmware_number() {
     fi
 }
 
+log INFO "Reading the model, the drive $disk, and the bootloader"
 printf 'model=%s\n' "$(read_first /proc/device-tree/model)"
 printf 'root=%s\n' \
     "$(awk '$2 == "/" { type = $3 } END { print type }' /proc/mounts)"

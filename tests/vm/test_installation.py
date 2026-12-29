@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
 from importlib import resources
+from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Final
 
@@ -140,6 +141,33 @@ def test_the_tools_of_alpine_accept_the_boot_order(
     )
 
     assert output.rstrip('\n') == f'written\nmarker\nnewer\n{configuration}'.rstrip('\n')
+
+
+def test_a_bootloader_without_a_date_is_not_written(installation: Installation) -> None:
+    files: Final[Traversable] = resources.files('rpi') / 'deploy/files/usr/local/lib/rpi'
+    output: Final[str] = installation.root_shell(
+        shell(t'log={(files / "log.sh").read_text()} writer={(files / "write-bootloader").read_text()}\n')
+        + r"""
+        set -eu
+        directory=$(mktemp -d)
+        cd "$directory"
+        mkdir -p bin /usr/local/lib/rpi
+        printf '%s' "$log" > /usr/local/lib/rpi/log.sh
+        echo 'an image without a date' > image
+        printf '#!/bin/sh\necho %s/image\n' "$directory" > bin/rpi-eeprom-update
+        printf '#!/bin/sh\ntouch %s/written\n' "$directory" > bin/rpi-eeprom-config
+        chmod +x bin/*
+
+        if echo BOOT_ORDER=0xf41 | PATH="$directory/bin:$PATH" sh -c "$writer" write note marker > /dev/null 2>&1; then
+            echo succeeded
+        fi
+
+        ls
+        rm -r "$directory" /usr/local/lib/rpi/log.sh
+        """
+    )
+
+    assert output.split() == ['bin', 'image']
 
 
 def test_the_boot_order_is_written_once(installation: Installation, tmp_path: Path) -> None:

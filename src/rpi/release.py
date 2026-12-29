@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Final, NamedTuple, final
 
 import enum
+import logging
 import re
 
 from rpi.download import fetch_text
@@ -19,6 +20,7 @@ from rpi.errors import RpiError
 
 __all__ = ['ALPINE_REPOSITORIES', 'ImageKind', 'Release', 'ReleaseError', 'find_latest_release', 'parse_releases']
 
+_LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 _LATEST_STABLE: Final[str] = 'https://dl-cdn.alpinelinux.org/alpine/latest-stable'
 _IMAGE_DIRECTORY: Final[str] = f'{_LATEST_STABLE}/releases/aarch64'
 
@@ -78,7 +80,10 @@ def find_latest_release(kind: ImageKind) -> Release:
         DownloadError: The list of releases could not be downloaded.
         ReleaseError: The list has no such image.
     """
-    return parse_releases(fetch_text(f'{_IMAGE_DIRECTORY}/latest-releases.yaml'), kind)
+    release: Final[Release] = parse_releases(fetch_text(f'{_IMAGE_DIRECTORY}/latest-releases.yaml'), kind)
+    _LOGGER.info('The latest stable release of Alpine is %s', release.version)
+
+    return release
 
 
 def parse_releases(listing: str, kind: ImageKind) -> Release:

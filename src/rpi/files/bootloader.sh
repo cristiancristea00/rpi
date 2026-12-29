@@ -13,6 +13,7 @@ bootloader_configuration() {
     for device in /sys/bus/nvmem/devices/*; do
         if grep -qs raspberrypi,bootloader-config \
             "$device/of_node/compatible"; then
+            log INFO "Reading the settings of the bootloader from $device"
             tr -d '\0' < "$device/nvmem"
             return
         fi
@@ -20,5 +21,6 @@ bootloader_configuration() {
 
     # Older firmware does not hand them to the kernel. The installer does not
     # have this program, and an old firmware may answer with an error.
+    log INFO 'Asking the firmware for the settings of the bootloader'
     vcgencmd bootloader_config 2> /dev/null | grep -v '^error=' || true
 }

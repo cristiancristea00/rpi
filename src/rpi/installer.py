@@ -15,7 +15,7 @@ from rpi.algorithms import HostKeyType
 from rpi.boot import boot_files, kernel_options, render_firmware_settings
 from rpi.bootloader import Bootloader, Judgement, Verdict, judge_drive
 from rpi.errors import RpiError
-from rpi.host_keys import render_known_hosts
+from rpi.host_keys import fingerprint, render_known_hosts
 from rpi.medium import installer_known_hosts
 from rpi.paths import SSH_CONFIGURATION_FILE, host_state_directory
 from rpi.remote import Connection, load_script, log_variables, render_ssh_configuration
@@ -106,6 +106,9 @@ def record_host_keys(host: HostSettings, public_keys: str) -> None:
     new.write_text(render_known_hosts(host.name, public_keys.splitlines()), encoding='ascii')
     new.replace(file)
 
+    for key in public_keys.splitlines():
+        _LOGGER.info('%s identifies itself with %s', host.label, fingerprint(key))
+
 
 def write_ssh_configuration(settings: Settings) -> None:
     """Write the file with which a plain `ssh` to the name or any address of a host connects like this project does."""
@@ -149,7 +152,7 @@ def install(
         known_hosts=installer_known_hosts(host),
         identity_file=settings.user.identity_file,
     )
-    _LOGGER.info('Waiting for the installer on %s', host.label)
+    _LOGGER.info('Waiting for the installer on %s at %s', host.label, host.address)
     _wait_until_reachable(installer, host)
     target: Final[Target] = _describe(installer, host)
 
@@ -159,6 +162,7 @@ def install(
 
     confirm(target)
 
+    _LOGGER.info('Installing onto %s with the kernel options: %s', host.disk, ' '.join(kernel_options(host.board)))
     public_keys: Final[str] = installer.run(
         load_script('drive.sh', 'install.sh'),
         {
@@ -184,7 +188,7 @@ def install(
     record_host_keys(host, public_keys)
     write_ssh_configuration(settings)
     before_restart(target)
-    _LOGGER.info('Restarting %s', host.label)
+    _LOGGER.info('Restarting %s, and waiting until %s can log in', host.label, settings.user.name)
     # In the background, so that the connection ends normally before the network goes away.
     installer.run('(sleep 1; reboot) > /dev/null 2>&1 &\n')
     connection: Final[Connection] = user_connection(settings, host)
@@ -220,6 +224,14 @@ def _describe(installer: Connection, host: HostSettings) -> Target:
         message = f'{host.label} has no drive {host.disk} of at least {_SMALLEST_DISK_BYTES // 10**9} GB'
         raise InstallationError(message)
 
+    bootloader: Final[Bootloader] = Bootloader.from_facts(facts)
+    _LOGGER.info(
+        '%s: model %s, started from %s, bootloader from %s with the boot order %s, power supply of %s mA',
+        *(host.label, facts['model'] or 'unknown', facts['medium'] or 'an unknown drive'),
+        *(bootloader.built or 'an unknown date', bootloader.setting('BOOT_ORDER') or 'unknown'),
+        bootloader.supply_milliamperes or 'an unknown number of',
+    )
+
     return Target(
         label=host.label,
         board_model=facts['model'],
@@ -231,7 +243,7 @@ def _describe(installer: Connection, host: HostSettings) -> Target:
         judgement=judge_drive(
             host.disk,
             board=host.board,
-            bootloader=Bootloader.from_facts(facts),
+            bootloader=bootloader,
             sector_bytes=int(facts['disk_sector_bytes']),
             started_from_it=host.disk == facts['medium'],
         ),
@@ -247,12 +259,20 @@ def _wait_until_reachable(connection: Connection, host: HostSettings) -> None:
         message = f'the host keys of {host.label} are not known; run: uv run rpi prepare {host.name} <volume>'
         raise InstallationError(message)
 
-    deadline: Final[float] = time.monotonic() + _START_TIMEOUT_SECONDS
+    began: Final[float] = time.monotonic()
+    known_problem: str | None = None
 
     while (problem := connection.find_problem()) is not None:
-        if time.monotonic() > deadline:
+        # Every new reason once, because it shows how far the start is.
+        if problem != known_problem:
+            _LOGGER.info('No login after %.0f s: %s', time.monotonic() - began, problem)
+            known_problem = problem
+
+        if time.monotonic() - began > _START_TIMEOUT_SECONDS:
             minutes = f'{_START_TIMEOUT_SECONDS / 60:.0f}'
             message = f'{host.label} did not let {connection.user} in within {minutes} minutes: {problem}'
             raise InstallationError(message)
 
         time.sleep(_RETRY_SECONDS)
+
+    _LOGGER.info('%s accepts the login of %s after %.0f s', host.label, connection.user, time.monotonic() - began)

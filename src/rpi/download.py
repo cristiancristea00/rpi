@@ -48,14 +48,20 @@ def fetch_file(url: str, destination: Path) -> None:
     """
 
     def write(response: HTTPResponse) -> None:
+        began: Final[float] = time.monotonic()
+
         with destination.open('wb') as file:
             shutil.copyfileobj(response, file)
             size: Final[int] = file.tell()
+
+        seconds: Final[float] = time.monotonic() - began
 
         # Reading in parts, http.client does not notice that the connection ended too early.
         if response.headers['Content-Length'] not in {None, str(size)}:
             message: Final[str] = f'only {size} of {response.headers["Content-Length"]} bytes arrived'
             raise ConnectionError(message)
+
+        _LOGGER.info('Downloaded %.1f MB in %.1f s', size / 10**6, seconds)
 
     _with_retries(url, write)
 
@@ -64,6 +70,8 @@ def _with_retries[Result](url: str, receive: Callable[[HTTPResponse], Result]) -
     if not url.startswith('https://'):
         message = f'{url} is not an https address'
         raise DownloadError(message)
+
+    _LOGGER.info('Downloading %s', url)
 
     for attempt in itertools.count(start=1):
         try:
@@ -78,7 +86,7 @@ def _with_retries[Result](url: str, receive: Callable[[HTTPResponse], Result]) -
                 message = f'downloading {url} failed: {error}'
                 raise DownloadError(message) from error
 
-            _LOGGER.warning('Downloading %s failed and is tried again: %s', url, error)
+            _LOGGER.warning('The download failed and is tried again (attempt %d of %d): %s', attempt, _ATTEMPTS, error)
             time.sleep(_RETRY_SECONDS)
 
     raise AssertionError

@@ -23,12 +23,14 @@ cd "$HOME"
 
 # Files that the new commit does not have any more must not stay behind.
 if [ -e "$state/dotfiles-list" ]; then
+    log INFO "Removing the $(wc -l < "$state/dotfiles-list") files of the last commit"
     xargs rm -f < "$state/dotfiles-list"
 fi
 
 tar -xf "$archive"
 tar -tf "$archive" > "$state/dotfiles-list"
 rm "$archive"
+log INFO "Unpacked the $(wc -l < "$state/dotfiles-list") files of the commit $commit"
 
 # Without a terminal, Neovim installs the plugins that are missing without a
 # question. The second command moves the others to the versions in the lock
@@ -45,6 +47,8 @@ install_plugins() {
 }
 
 attempt=1
+began=$(uptime_seconds)
+log INFO 'Installing the plugins of Neovim'
 
 until install_plugins; do
     if [ "$attempt" -eq 3 ]; then
@@ -52,10 +56,11 @@ until install_plugins; do
         exit 1
     fi
 
-    log WARNING 'Installing the plugins of Neovim failed and is tried again'
+    log WARNING "Installing the plugins of Neovim failed and is tried again (attempt $attempt of 3)"
     attempt=$((attempt + 1))
     sleep 5
 done
 
+log INFO "The plugins of Neovim were installed in $(seconds_since "$began")"
 # Only now, so that a failed run is repeated the next time.
 echo "$commit" > "$state/dotfiles-commit"

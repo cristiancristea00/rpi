@@ -8,55 +8,108 @@
 
 set -u
 
-: "${board:?}" "${has_boot_order:?}" "${has_fan:?}" "${kernel_options:?}"
+: "${board:?}" "${boot_order:?}" "${has_boot_order:?}" "${has_fan:?}" "${kernel_options:?}"
 : "${tailscale_tag:?}" "${uses_wifi:?}"
 # Empty if hosts.toml does not name one.
 : "${tailscale_address?}" "${wifi_address?}"
 
 failures=0
 
-# Usage: check DESCRIPTION COMMAND...
+# Usage: check DESCRIPTION COMMAND... Writes whether the command succeeded, and
+# what it printed, which is the value that it has judged.
 check() {
-    local description=$1
+    local description=$1 value status=0
 
     shift
+    value=$("$@" 2>&1) || status=$?
+    value=$(printf '%s' "$value" | tr -s ' \n' ' ' | cut -c 1-300)
+    value=${value# }
 
-    if "$@" > /dev/null 2>&1; then
-        log INFO "$description"
+    if [ "$status" -eq 0 ]; then
+        log INFO "$description${value:+: $value}"
     else
-        log ERROR "Not true: $description"
+        log ERROR "Not true: $description${value:+: $value}"
         failures=$((failures + 1))
     fi
+}
+
+services_run() {
+    local services crashed
+
+    services=$(rc-status --all --format ini)
+    crashed=$(echo "$services" | sed -n 's/^\(.*[^ ]\) *= *crashed.*/\1/p')
+
+    if [ -n "$crashed" ]; then
+        echo "crashed: $crashed"
+        return 1
+    fi
+
+    echo "$(echo "$services" | grep -c '= *started') are started"
+}
+
+kernel_has_modules() {
+    uname -r
+    [ -d "/lib/modules/$(uname -r)" ]
 }
 
 has_kernel_options() {
     local option
 
     for option in $kernel_options; do
-        grep -qwF -- "$option" /proc/cmdline || return 1
+        if ! grep -qwF -- "$option" /proc/cmdline; then
+            echo "$option is missing"
+            return 1
+        fi
     done
+
+    echo "$kernel_options"
+}
+
+firewall_is_active() {
+    local rules
+
+    rules=$(nft list table inet host) || return 1
+    echo "$(echo "$rules" | grep -cE '\b(accept|drop|return)$') rules"
 }
 
 docker_has_no_warnings() {
-    docker info 2>&1 | grep -q '^ Server Version' &&
-        ! docker info 2>&1 | grep -q WARNING
+    local information
+
+    if ! information=$(docker info 2>&1); then
+        # The reason comes last.
+        echo "$information" | tail -n 3
+        return 1
+    fi
+
+    echo "$information" | sed -n 's/^ Server Version: /version /p'
+    ! echo "$information" | grep WARNING
 }
 
 time_is_authenticated() {
+    chronyc -N tracking | sed -n 's/^Reference ID.*(\(.*\))/\1/p
+        s/^System time *: \([0-9.]*\) seconds.*/off by \1 s/p'
     chronyc -N authdata | awk '$2 == "NTS" && $3 > 0 { found = 1 }
         END { exit !found }'
 }
 
 tailscale_is_connected() {
+    tailscale version | sed -n '1s/^/version /p'
+    tailscale status --peers=false --json |
+        sed -n 's/^ *"BackendState": "\(.*\)",*/\1/p'
     tailscale status --peers=false --json |
         grep -q '"BackendState": "Running"'
 }
 
 tailscale_has_tag() {
-    tailscale status --peers=false --json | grep -qF "\"$tailscale_tag\""
+    local status
+
+    status=$(tailscale status --peers=false --json)
+    echo "$status" | grep -o '"tag:[^"]*"' | tr -d '"'
+    echo "$status" | grep -qF "\"$tailscale_tag\""
 }
 
 tailscale_has_address() {
+    tailscale ip -4
     tailscale ip -4 | grep -qxF "$tailscale_address"
 }
 
@@ -64,6 +117,7 @@ tailscale_has_address() {
 last_update_worked() {
     local file=/var/lib/rpi/last-update
 
+    cat "$file"
     grep -q ': ok' "$file" && [ -z "$(find "$file" -mmin +2880)" ]
 }
 
@@ -73,8 +127,32 @@ containers_come_back() {
         grep -qx 'no'
 }
 
-services_run() {
-    ! rc-status --all --format ini | grep -qE '= *crashed'
+boot_order_is_wanted() {
+    echo "$boot_order"
+    [ "$has_boot_order" = yes ]
+}
+
+memory_can_be_limited() {
+    cat /sys/fs/cgroup/cgroup.controllers
+    grep -qw memory /sys/fs/cgroup/cgroup.controllers
+}
+
+# Usage: security_module_is_active NAME
+security_module_is_active() {
+    cat /sys/kernel/security/lsm
+    grep -qw "$1" /sys/kernel/security/lsm
+}
+
+# The firmware sets a bit for everything that it had to slow down for.
+hardware_is_fine() {
+    vcgencmd measure_temp
+    vcgencmd get_throttled
+    [ "$(vcgencmd get_throttled)" = throttled=0x0 ]
+}
+
+fan_is_controlled() {
+    cat /sys/class/hwmon/hwmon*/fan1_input 2> /dev/null | sed 's/$/ rpm/'
+    grep -hxE 'pwm-fan|gpio-fan' /sys/class/thermal/cooling_device*/type
 }
 
 # The service answers through a socket that wpa_cli creates. It does not run as
@@ -85,19 +163,28 @@ wifi_status() (
 )
 
 wifi_is_connected() {
-    wifi_status | grep -q '^wpa_state=COMPLETED'
+    local status
+
+    status=$(wifi_status)
+    echo "$status" | grep -E '^(wpa_state|key_mgmt|freq)='
+    echo "$status" | grep -q '^wpa_state=COMPLETED'
 }
 
 # Usage: wifi_has_address START. A connection alone does not give it an address,
 # and without one it is of no use.
 wifi_has_address() {
-    ip -4 -o address show dev wlan0 | grep -qF " inet $1"
+    local addresses
+
+    # With a space in front of each, which marks where it starts.
+    addresses=$(ip -4 -o address show dev wlan0 | awk '{ print " " $4 }')
+    echo "${addresses:-none}"
+    [ -n "$addresses" ] && echo "$addresses" | grep -qF " $1"
 }
 
 check 'Every service runs' services_run
-check 'The kernel has its modules' test -d "/lib/modules/$(uname -r)"
+check 'The kernel has its modules' kernel_has_modules
 check 'The kernel has the wanted options' has_kernel_options
-check 'The firewall is active' nft list table inet host
+check 'The firewall is active' firewall_is_active
 check 'Docker has no warnings' docker_has_no_warnings
 check 'The time comes from an authenticated server' time_is_authenticated
 check 'The last update worked' last_update_worked
@@ -117,19 +204,15 @@ if [ "$board" != virtual ]; then
         *) drives='SD, USB, and NVMe' ;;
     esac
 
-    check "The bootloader tries $drives in this order" \
-        test "$has_boot_order" = yes
-    check 'Containers can be limited in memory' \
-        grep -qw memory /sys/fs/cgroup/cgroup.controllers
-    check 'AppArmor is active' grep -q apparmor /sys/kernel/security/lsm
-    check 'Yama is active' grep -q yama /sys/kernel/security/lsm
-    check 'The power supply and the temperature are fine' \
-        test "$(vcgencmd get_throttled)" = throttled=0x0
+    check "The bootloader tries $drives in this order" boot_order_is_wanted
+    check 'Containers can be limited in memory' memory_can_be_limited
+    check 'AppArmor is active' security_module_is_active apparmor
+    check 'Yama is active' security_module_is_active yama
+    check 'The power supply and the temperature are fine' hardware_is_fine
 fi
 
 if [ "$has_fan" = yes ]; then
-    check 'The temperature controls the fan' \
-        grep -qxE 'pwm-fan|gpio-fan' /sys/class/thermal/cooling_device*/type
+    check 'The temperature controls the fan' fan_is_controlled
 fi
 
 if [ "$uses_wifi" = yes ]; then
@@ -142,8 +225,6 @@ if [ "$uses_wifi" = yes ]; then
     else
         check 'Wi-Fi has an IPv4 address' wifi_has_address ''
     fi
-
-    log INFO "Wi-Fi uses $(wifi_status | sed -n 's/^key_mgmt=//p')"
 fi
 
 [ "$failures" -eq 0 ]

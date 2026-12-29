@@ -17,7 +17,7 @@ home=$(getent passwd "${rex_user:?}" | cut -d: -f6)
 
 supervisor=supervise-daemon
 command=/usr/bin/rex
-command_args="server run --log-level warn --log-max-size 10MiB"
+command_args="server run --log-level info --log-max-size 10MiB"
 command_user="$rex_user:$rex_user"
 directory=$home
 umask=077

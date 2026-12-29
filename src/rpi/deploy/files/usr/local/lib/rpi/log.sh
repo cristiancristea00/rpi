@@ -50,6 +50,27 @@ log() {
     fi
 }
 
+# The seconds since the start of the system. Durations are measured with them,
+# because the time servers can change the clock in the meantime.
+uptime_seconds() {
+    cut -d . -f 1 /proc/uptime
+}
+
+# Usage: seconds_since START, which is an earlier value of uptime_seconds.
+seconds_since() {
+    echo "$(($(uptime_seconds) - $1)) s"
+}
+
+# The model, such as "Raspberry Pi 5 Model B Rev 1.0". A virtual machine has no
+# such file, or one with a name that says nothing.
+machine_model() {
+    if [ -r /proc/device-tree/model ]; then
+        tr -d '\0' < /proc/device-tree/model
+    else
+        echo 'virtual machine'
+    fi
+}
+
 # Usage: logged COMMAND... Runs a command, gives its output the form of log
 # lines, and returns its exit code, for which the script needs "set -o pipefail".
 logged() {

@@ -1,5 +1,7 @@
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
+import re
+
 from tests.vm.conftest import Installation
 
 
@@ -28,4 +30,5 @@ def test_the_server_of_rex_cannot_hold_back_the_updates(configured: Installation
     log = configured.shell('cat /tmp/update.log')
 
     assert 'Upgrading without the repositories that are out of reach' in log
-    assert log.splitlines()[-1].endswith('packages')
+    # What apk says at the end of an upgrade that worked.
+    assert re.search(r'\] OK: .* packages$', log, re.MULTILINE), log

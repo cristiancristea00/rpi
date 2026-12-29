@@ -124,6 +124,7 @@ def _run_secrets(options: argparse.Namespace) -> None:
 
         _LOGGER.info('Enter %s', item.description)
         store_secret(item)
+        _LOGGER.info('Stored %s in the Keychain as %s', item.description, item.account)
 
 
 def _run_image(_options: argparse.Namespace) -> None:
@@ -208,7 +209,7 @@ def _run_measure(options: argparse.Namespace) -> None:
     def show(host: HostSettings) -> None:
         report: Final[str] = measure(settings, host, sudo_password=read_secret(USER_PASSWORD))
         # The report is what the user asked for, not a log line.
-        sys.stdout.write(f'{host.name}\n{report}\n')
+        sys.stdout.write(f'{host.label}\n{report}\n')
 
     _run_for_each(_select_hosts(settings, options.hosts), show)
 

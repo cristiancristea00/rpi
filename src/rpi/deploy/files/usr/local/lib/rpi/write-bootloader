@@ -40,17 +40,30 @@ if [ -s "$timestamp" ]; then
     running=$(printf '%d' "0x$(hexdump -v -e '1/1 "%02x"' "$timestamp")")
 fi
 
+# Usage: day SECONDS
+day() {
+    if [ "$1" -eq 0 ]; then echo 'an unknown date'; else date -u -d "@$1" '+%Y.%m.%d'; fi
+}
+
+# Without its date, an older one could replace a newer one.
+: "${packaged:?}"
+log INFO "The bootloader on the board is from $(day "$running")"
+log INFO "The one in the package is from $(day "$packaged")"
+
 # The tools would ask whether to install an older one, and fail without a
 # terminal. It could lack a fix that this board needs.
-if [ "$running" -gt "${packaged:?}" ]; then
-    log WARNING 'The bootloader is newer than the one in the package'
+if [ "$running" -gt "$packaged" ]; then
+    log WARNING 'The bootloader is newer than the one in the package, and stays as it is'
     echo newer > "$note"
     exit 0
 fi
 
+log INFO "Writing $image with these settings"
+logged cat "$configuration"
 logged rpi-eeprom-config --apply "$configuration"
 # A Raspberry Pi 4 reads the new bootloader from the boot partition when it
 # starts, whose FAT file system has no journal.
 sync
 echo written > "$note"
 touch "$restart_marker"
+log INFO 'The new bootloader is used after a restart'

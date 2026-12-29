@@ -1,11 +1,23 @@
 #!/bin/sh
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
 #
 # Keeps one old copy of every log file above 5 MB. The files are emptied instead
 # of replaced, because the programs keep writing to the ones they have open.
 
+set -u -o pipefail
+
+log_name=trim-logs
+# shellcheck source=../../../usr/local/lib/rpi/log.sh
+. /usr/local/lib/rpi/log.sh
+
+exec >> /var/log/rpi/maintenance.log 2>&1
+
+log INFO "The log files take $(du -sm /var/log | cut -f 1) MB"
+
 find /var/log -name '*.log' -size +5120k | while read -r file; do
+    log INFO "Emptying $file of $(du -m "$file" | cut -f 1) MB, and keeping the old content in $file.1"
     cp -p "$file" "$file.1"
     : > "$file"
 done

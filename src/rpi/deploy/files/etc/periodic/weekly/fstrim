@@ -1,8 +1,19 @@
 #!/bin/sh
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
 #
-# Tells the drive which blocks are free, which keeps it fast and spares it. Some
-# USB adapters do not support this, which is no reason for a message.
+# Tells the drive which blocks are free, which keeps it fast and spares it.
 
-fstrim / 2> /dev/null || true
+set -u -o pipefail
+
+log_name=fstrim
+# shellcheck source=../../../usr/local/lib/rpi/log.sh
+. /usr/local/lib/rpi/log.sh
+
+exec >> /var/log/rpi/maintenance.log 2>&1
+
+log INFO 'Telling the drive which blocks are free'
+
+# Some USB adapters do not support this, which is no failure.
+logged fstrim -v / || log WARNING 'The drive cannot be told which blocks are free'

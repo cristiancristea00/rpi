@@ -6,6 +6,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Final, final
 
+import logging
 import subprocess
 import tempfile
 
@@ -14,6 +15,7 @@ from rpi.errors import RpiError
 
 __all__ = ['SignatureError', 'verify_signature']
 
+_LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 # https://alpinelinux.org/downloads/ publishes this fingerprint. The key itself is in the package, so that a compromised
 # download server cannot replace both the image and the key.
 _FINGERPRINT: Final[str] = '0482D84022F52DF1C4E7CD43293ACD0907D9495A'
@@ -47,6 +49,8 @@ def verify_signature(file: Path, signature: Path) -> None:
     if signers != {_FINGERPRINT}:
         message: Final[str] = f"{file.name} is not signed with Alpine's release key"
         raise SignatureError(message)
+
+    _LOGGER.info("The signature was made with Alpine's release key %s", _FINGERPRINT)
 
 
 def _run_gpg(home: str, *arguments: str) -> str:

@@ -1,7 +1,9 @@
-function logs --description 'Follow a log: docker, rex, system, tailscale, updates, or a container'
+function logs --description 'Follow a log: docker, maintenance, rex, system, tailscale, updates, or a container'
     switch "$argv[1]"
         case docker
             set --function file /var/log/docker.log
+        case maintenance
+            set --function file /var/log/rpi/maintenance.log
         case rex
             set --function file /var/log/rpi/rex.log
         case system ''

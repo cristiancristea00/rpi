@@ -303,6 +303,11 @@ def _judge_order(drive: _Drive, *, board: Board, bootloader: Bootloader) -> Judg
     return None
 
 
+def describe_order(configuration: str) -> str:
+    """Return the boot order in `configuration` for a message."""
+    return _find_setting(configuration, 'BOOT_ORDER') or 'not set'
+
+
 def _find_setting(configuration: str, name: str) -> str | None:
     values: Final[list[str]] = [
         setting['value']

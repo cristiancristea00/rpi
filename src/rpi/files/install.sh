@@ -44,12 +44,16 @@ flock -n 9 || fail 'Another installation is still running'
 
 # Certificates cannot be checked with a wrong date, and a Raspberry Pi without a
 # clock battery starts with one.
+began=$(uptime_seconds)
+log INFO "Installing $host_name on this machine: $(machine_model)"
+log INFO "The installer runs Alpine $(cat /etc/alpine-release)"
 log INFO 'Waiting for the time servers'
 chronyc waitsync 60 0 0 2 > /dev/null ||
     fail 'No time server answered. Is the cable connected?'
+log INFO "The clock is right after $(seconds_since "$began")"
 
 log INFO 'Installing the packages that the installer needs'
-apk add --quiet --update-cache sudo
+logged apk add --update-cache sudo
 
 if ! id "$user_name" > /dev/null 2>&1; then
     log INFO "Creating the user $user_name"
@@ -66,6 +70,7 @@ chmod 0600 "$home/.ssh/authorized_keys"
 chown "$user_name:$user_name" "$home/.ssh/authorized_keys"
 # Alpine's installer copies /etc, and nothing else unless it is listed.
 lbu include "$home/.ssh/authorized_keys" > /dev/null
+log INFO "$user_name may log in with $(printf '%s\n' "$authorized_keys" | wc -l) SSH keys"
 
 printf 'Defaults lecture=never\n%%wheel ALL=(ALL:ALL) ALL\n' \
     > /etc/sudoers.d/wheel
@@ -89,6 +94,7 @@ medium > "$medium_note.new"
 mv "$medium_note.new" "$medium_note"
 
 awk '$2 ~ "^/media/" { print $2 }' /proc/mounts | while read -r directory; do
+    log INFO "Releasing $directory"
     umount "$directory"
 done
 
@@ -97,21 +103,23 @@ done
     [ "$(serial_of "$disk")" = "$disk_serial" ] ||
     fail "$disk is not the drive any more that was shown"
 
-log INFO "Erasing $disk and installing Alpine"
+log INFO "Erasing $disk with $disk_sectors sectors and installing Alpine"
 attempt=1
+began=$(uptime_seconds)
 
 # The installer downloads the whole system, and gives up if one download fails.
 # By then the drive is erased, so stopping here would leave nothing to start.
-until ERASE_DISKS=$disk KERNELOPTS=$kernel_options BOOT_SIZE=512 \
-    setup-disk -m sys -s 0 "$disk" >&2 < /dev/null; do
+until logged env ERASE_DISKS="$disk" KERNELOPTS="$kernel_options" BOOT_SIZE=512 \
+    setup-disk -m sys -s 0 "$disk" < /dev/null; do
     [ "$attempt" -lt 3 ] ||
         fail "Alpine's installer failed three times. Leave the power on, because the drive has no system now, and run this again"
-    log WARNING "Alpine's installer failed and is tried again"
+    log WARNING "Alpine's installer failed and is tried again (attempt $attempt of 3)"
     attempt=$((attempt + 1))
     unmount_target
     sleep 5
 done
 
+log INFO "Alpine's installer has finished after $(seconds_since "$began")"
 log INFO 'Checking the new system before it is started'
 unmount_target
 trap unmount_target EXIT
@@ -134,8 +142,12 @@ printf 'sshd_disable_keygen="yes"\n' > "$target/etc/conf.d/sshd"
 # A type that this version of OpenSSH does not know yet is skipped.
 for type in $host_key_types; do
     key=$target/etc/ssh/ssh_host_$(echo "$type" | tr - _)_key
-    ssh-keygen -q -t "$type" -N '' -C "$host_name" -f "$key" 2> /dev/null ||
+
+    if ssh-keygen -q -t "$type" -N '' -C "$host_name" -f "$key" 2> /dev/null; then
+        log INFO "Created a host key of the type $type"
+    else
         log INFO "This version of OpenSSH has no host keys of the type $type"
+    fi
 done
 
 # A Raspberry Pi 4 starts from this date until the time servers answer.
@@ -151,25 +163,33 @@ for path in "$home" "$home/.ssh" "$home/.ssh/authorized_keys"; do
         fail "$path of the new system does not belong to $user_name"
 done
 
+log INFO "The SSH keys of $user_name are in place"
 grep -q "^$user_name:\\\$6\\\$" "$target/etc/shadow" ||
     fail "$user_name has no password on the new system"
 grep -q '^root:!' "$target/etc/shadow" ||
     fail 'root is not locked on the new system'
+
+log INFO "$user_name has a password for sudo, and root is locked"
 
 for service in boot/networking default/sshd default/chronyd; do
     [ -L "$target/etc/runlevels/$service" ] ||
         fail "The new system does not start $service"
 done
 
+log INFO 'The network, the SSH server, and the time service will start'
 # The server needs /dev/null and a source of random numbers.
 mount -o bind /dev "$target/dev"
 chroot "$target" /usr/sbin/sshd -t 2> /dev/null ||
     fail 'The SSH server would not start'
 [ -x "$target/usr/bin/sudo" ] || fail 'The new system has no sudo'
 
+log INFO 'The SSH server accepts its configuration'
+
 for file in $boot_files; do
     [ -s "$target/boot/$file" ] || fail "The new system lacks /boot/$file"
 done
+
+log INFO "The boot partition has every file: $boot_files"
 
 if [ -n "$firmware_settings" ]; then
     printf '%s\n' "$firmware_settings" > "$target/boot/usercfg.txt"
@@ -178,6 +198,8 @@ if [ -n "$firmware_settings" ]; then
         grep -qwF -- "$option" "$target/boot/cmdline.txt" ||
             fail "The kernel command line lacks $option"
     done
+
+    log INFO "The kernel command line has every option: $kernel_options"
 fi
 
 cat "$target"/etc/ssh/ssh_host_*_key.pub

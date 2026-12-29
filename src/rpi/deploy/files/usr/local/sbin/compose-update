@@ -89,10 +89,13 @@ consider() {
     newest=${1:--} runs=${2:-0} total=${3:-0} broken=${4:--}
 
     if [ "$new" = "$old" ]; then
-        # The newest version is the old one again, unless nobody could ask.
-        if [ "$newest" != - ] && ! grep -qxF "$name" "$work/unsure"; then
-            stop_waiting "$name" "$broken"
-        fi
+        # If nobody could ask, nothing is known about a newer version.
+        ! grep -qxF "$name" "$work/unsure" || return 0
+
+        log INFO "$name has no new version"
+
+        # The newest version is the old one again.
+        if [ "$newest" != - ]; then stop_waiting "$name" "$broken"; fi
 
         return
     fi
@@ -144,6 +147,7 @@ restarts() {
 start() {
     local passed=0 ready=0 before
 
+    log INFO "Starting ${project##*/}, and waiting until its containers work"
     logged compose up --detach --remove-orphans --pull missing || return 1
     before=$(restarts)
 
@@ -230,6 +234,7 @@ done
 
 failed=0
 slow=0
+began=$(uptime_seconds)
 mkdir -p "${state%/*}" "$work/project"
 touch "$state" "$work/accepted" "$work/unsure" "$work/projects"
 
@@ -262,8 +267,13 @@ for file in /srv/compose/*/compose.yaml; do
         continue
     fi
 
+    log INFO "$name uses $(cut -d ' ' -f 2 "$work/project/$name" | tr '\n' ' ')"
     echo "$project" >> "$work/projects"
 done
+
+if [ ! -s "$work/projects" ]; then
+    log INFO 'No project in /srv/compose has containers to update'
+fi
 
 while read -r project; do
     cut -d ' ' -f 2 "$work/project/${project##*/}"
@@ -276,6 +286,8 @@ sync
 mv "$journal.new" "$journal"
 
 while read -r project; do
+    log INFO "Downloading the images of ${project##*/}"
+
     if ! logged timeout "$pull_seconds" docker compose \
         --project-directory "$project" pull --quiet --ignore-buildable < /dev/null; then
         log ERROR "Not every image of ${project##*/} could be downloaded"
@@ -289,7 +301,9 @@ rm "$journal"
 
 while read -r project; do update "${project##*/}"; done < "$work/projects"
 
+log INFO 'Deleting the images that no container uses any more'
 logged docker image prune --force
+log INFO "The containers were updated in $(seconds_since "$began")"
 
 if [ "$failed" -eq 1 ]; then exit 1; fi
 if [ "$slow" -eq 1 ]; then exit 3; fi

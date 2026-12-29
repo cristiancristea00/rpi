@@ -36,11 +36,11 @@ def fetch_image(release: Release, directory: Path) -> Path:
     image: Final[Path] = directory / release.file_name
 
     if image.exists() and _sha256_of(image) == release.sha256:
-        _LOGGER.info('Alpine %s is already downloaded and verified: %s', release.version, image)
+        _LOGGER.info('Alpine %s is already downloaded, and has the published checksum: %s', release.version, image)
 
         return image
 
-    _LOGGER.info('Downloading Alpine %s, the latest stable release', release.version)
+    _LOGGER.info('The image of Alpine %s is missing or damaged in %s', release.version, directory)
     directory.mkdir(parents=True, exist_ok=True)
 
     # The final name appears only after both checks, so an interrupted run cannot leave a file that looks verified.
@@ -55,7 +55,7 @@ def fetch_image(release: Release, directory: Path) -> Path:
         verify_signature(partial, signature)
         partial.replace(image)
 
-    _LOGGER.info("Verified the checksum and Alpine's signature: %s", image)
+    _LOGGER.info('The image is ready to be flashed: %s', image)
 
     return image
 
@@ -66,6 +66,8 @@ def _require_checksum(file: Path, release: Release) -> None:
     if actual != release.sha256:
         message: Final[str] = f'{release.url} has the checksum {actual}, not the published {release.sha256}'
         raise ImageError(message)
+
+    _LOGGER.info('The SHA-256 checksum is the published one: %s', actual)
 
 
 def _sha256_of(path: Path) -> str:

@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from typing import IO, Final, NamedTuple, final
 
 import io
+import logging
 import subprocess
 import tarfile
 
@@ -28,6 +29,7 @@ class _Member(NamedTuple):
     content: IO[bytes] | None
 
 
+_LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 # The parts of the repository that make sense on a server. Each has a directory .config, laid out as in the home
 # directory.
 _PACKAGES: Final[tuple[str, ...]] = ('bat', 'fish', 'git', 'nvim')
@@ -57,6 +59,7 @@ def pack_dotfiles(settings: DotfilesSettings) -> bytes:
         DotfilesError: The repository or the commit does not exist, or has no such directories.
     """
     buffer: Final[io.BytesIO] = io.BytesIO()
+    count: int = 0
 
     with tarfile.open(fileobj=buffer, mode='w', format=tarfile.PAX_FORMAT) as packed:
         for package in _PACKAGES:
@@ -66,12 +69,15 @@ def pack_dotfiles(settings: DotfilesSettings) -> bytes:
 
                 description.name = f'.config/{description.name}'
                 packed.addfile(description, content)
+                count += 1
 
         for name, target in _LINKS:
             link = tarfile.TarInfo(f'.config/{name}')
             link.type = tarfile.SYMTYPE
             link.linkname = target
             packed.addfile(link)
+
+    _LOGGER.info('Packed %d files of %s at the commit %.12s', count, settings.path, settings.commit)
 
     return buffer.getvalue()
 

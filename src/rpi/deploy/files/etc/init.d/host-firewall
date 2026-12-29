@@ -26,9 +26,9 @@ checkconfig() {
 }
 
 start() {
-    ebegin "Loading the firewall rules"
+    ebegin "Loading the firewall rules from $rules"
     nft --file "$rules"
-    eend $?
+    eend $? "The rules were not loaded, so the old ones stay"
 }
 
 stop() {

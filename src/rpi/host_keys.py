@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, final
 
+import base64
+import hashlib
 import subprocess
 import tempfile
 
@@ -14,7 +16,7 @@ from rpi.algorithms import HostKeyType
 from rpi.errors import RpiError
 
 
-__all__ = ['HostKey', 'HostKeyError', 'generate_host_key', 'render_known_hosts']
+__all__ = ['HostKey', 'HostKeyError', 'fingerprint', 'generate_host_key', 'render_known_hosts']
 
 
 @final
@@ -62,6 +64,14 @@ def generate_host_key(key_type: HostKeyType, comment: str) -> HostKey:
             private=path.read_text(encoding='ascii'),
             public=path.with_suffix('.pub').read_text().strip(),
         )
+
+
+def fingerprint(public_key: str) -> str:
+    """Return the type and the fingerprint of a public key, as `ssh` shows them."""
+    key_type, encoded_key, *_ = public_key.split()
+    digest: Final[bytes] = hashlib.sha256(base64.b64decode(encoded_key)).digest()
+
+    return f'{key_type} SHA256:{base64.b64encode(digest).decode().rstrip("=")}'
 
 
 def render_known_hosts(host_name: str, public_keys: Iterable[str]) -> str:

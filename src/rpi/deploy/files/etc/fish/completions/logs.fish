@@ -1,1 +1,1 @@
-complete --command logs --no-files --arguments 'docker rex system tailscale updates'
+complete --command logs --no-files --arguments 'docker maintenance rex system tailscale updates'

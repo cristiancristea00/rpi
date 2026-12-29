@@ -51,6 +51,8 @@ new_kernel_is_complete() {
 
 result=ok
 upgraded=yes
+began=$(uptime_seconds)
+log INFO "Updating $(hostname) ($(machine_model)) with the kernel $(uname -r)"
 
 # The containers come first, because new ones may need a module.
 if kernel_was_replaced; then
@@ -87,6 +89,12 @@ case $? in
     *) result="$result, system failed" ;;
 esac
 
+if kernel_was_replaced; then
+    log INFO "The running kernel $(uname -r) was replaced by $(cat /usr/share/kernel/*/kernel.release)"
+else
+    log INFO "The kernel $(uname -r) stays"
+fi
+
 if kernel_was_replaced &&
     { [ "$upgraded" = no ] || ! new_kernel_is_complete; }; then
     log ERROR 'The new kernel is not complete, so there is no restart'
@@ -99,13 +107,19 @@ mkdir -p /var/lib/rpi
 printf '%s: %s\n' "$(date '+%Y.%m.%d %H:%M')" "${result#ok, }" \
     > /var/lib/rpi/last-update
 
+if [ "$result" = ok ]; then
+    log INFO "The update ended after $(seconds_since "$began"): ok"
+else
+    log ERROR "The update ended after $(seconds_since "$began"): ${result#ok, }"
+fi
+
 if kernel_was_replaced; then
     case $restart in
         yes)
             log INFO 'Restarting for the new kernel'
             reboot
             ;;
-        no) log WARNING 'Restart the Raspberry Pi to use the new kernel' ;;
+        no) log WARNING "Restart $(hostname) to use the new kernel" ;;
     esac
 fi
 

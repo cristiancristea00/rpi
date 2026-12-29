@@ -10,7 +10,7 @@ import os
 
 from rpi.algorithms import supported_host_key_types
 from rpi.errors import RpiError
-from rpi.host_keys import HostKey, generate_host_key, render_known_hosts
+from rpi.host_keys import HostKey, fingerprint, generate_host_key, render_known_hosts
 from rpi.network import render_wpa_supplicant
 from rpi.overlay import build_overlay, overlay_entries, overlay_name
 from rpi.paths import host_state_directory
@@ -63,23 +63,31 @@ def prepare_medium(
     host_keys: Final[tuple[HostKey, ...]] = tuple(
         generate_host_key(key_type, f'{host.name}-installer') for key_type in supported_host_key_types()
     )
+
+    for key in host_keys:
+        _LOGGER.info('The installer will identify itself with %s', fingerprint(key.public))
+
     overlay: Final[bytes] = build_overlay(
         overlay_entries(host, user=settings.user, host_keys=host_keys, wpa_supplicant=wpa_supplicant)
     )
 
     # The boot script takes the first overlay it finds, so one left from another host must go.
     for stale in volume.glob(_OVERLAY_PATTERN):
+        _LOGGER.info('Removing %s from an earlier run', stale.name)
         # macOS deletes the companion of a file together with it.
         stale.unlink(missing_ok=True)
 
     (volume / overlay_name(host)).write_bytes(overlay)
+    _LOGGER.info('Wrote %s with %d host keys (%d bytes)', overlay_name(host), len(host_keys), len(overlay))
     (volume / _BOOT_SETTINGS).write_text(_render_boot_settings(host), encoding='ascii')
+    _LOGGER.info('Wrote %s', _BOOT_SETTINGS)
     _remove_macos_files(volume)
     os.sync()
 
     installer_known_hosts(host).write_text(
         render_known_hosts(host.name, (key.public for key in host_keys)), encoding='ascii'
     )
+    _LOGGER.info('Recorded the host keys of the installer in %s', installer_known_hosts(host))
     _LOGGER.info(
         'Prepared %s for %s, using %s',
         volume,
@@ -101,6 +109,8 @@ def _require_alpine(volume: Path, latest_version: str) -> None:
     if release.split()[:1] != [expected]:
         message = f'{volume} holds {release!r}, not the latest {expected}; run: uv run rpi image'
         raise MediumError(message)
+
+    _LOGGER.info('%s holds the image %s', volume, release)
 
 
 def _render_boot_settings(host: HostSettings) -> str:

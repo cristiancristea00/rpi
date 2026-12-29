@@ -54,7 +54,10 @@ def test_only_tailscale_is_missing(configured: Installation) -> None:
     with pytest.raises(subprocess.CalledProcessError) as error:
         configured.rpi('check')
 
-    problems = re.findall(r'\[check\] Not true: (.+)', error.value.stdout)
+    # The value that a check has judged may follow its name.
+    problems = re.findall(
+        r'\[check\] Not true: (Tailscale is connected|Tailscale knows it as tag:vm|.+)', error.value.stdout
+    )
 
     assert problems == ['Tailscale is connected', 'Tailscale knows it as tag:vm']
 
@@ -156,6 +159,20 @@ def test_scripts_write_the_common_log_format(configured: Installation) -> None:
     assert lines
     assert all(_LOG_LINE.fullmatch(line) for line in lines), lines
     assert configured.shell('cat /var/lib/rpi/last-update').endswith(': ok\n')
+
+
+def test_the_maintenance_writes_its_own_log(configured: Installation) -> None:
+    configured.root_shell("""
+        head -c 6000000 /dev/zero | tr '\\0' x > /var/log/large.log
+        /etc/periodic/weekly/fstrim
+        /etc/periodic/daily/trim-logs
+    """)
+    lines: Final[list[str]] = configured.root_shell('cat /var/log/rpi/maintenance.log').splitlines()
+
+    assert all(_LOG_LINE.fullmatch(line) for line in lines), lines
+    assert any('[fstrim] /: ' in line or 'cannot be told' in line for line in lines), lines
+    assert any('[trim-logs] Emptying /var/log/large.log' in line for line in lines), lines
+    assert configured.root_shell('stat -c %s /var/log/large.log /var/log/large.log.1').split() == ['0', '6000000']
 
 
 def test_a_login_ends_up_in_fish_with_the_banner(configured: Installation) -> None:

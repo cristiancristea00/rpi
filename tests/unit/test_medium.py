@@ -4,13 +4,14 @@ from pathlib import Path
 from typing import Final
 
 import io
+import subprocess
 import tarfile
 
 import pytest
 
 from rpi import medium
 from rpi.algorithms import HostKeyType, supported_host_key_types
-from rpi.host_keys import HostKey, generate_host_key, render_known_hosts
+from rpi.host_keys import HostKey, fingerprint, generate_host_key, render_known_hosts
 from rpi.medium import MediumError, prepare_medium
 from rpi.overlay import build_overlay, overlay_entries
 from rpi.settings import HostSettings, Settings
@@ -67,6 +68,17 @@ def test_the_overlay_makes_the_installer_reachable(settings: Settings, host: Hos
 
         assert members['var/lib/misc/openrc-shutdowntime'].mtime == _MODIFIED
         assert {(member.uid, member.gid) for member in members.values()} == {(0, 0)}
+
+
+def test_a_fingerprint_is_the_one_that_ssh_shows(tmp_path: Path) -> None:
+    key: Final[HostKey] = generate_host_key(HostKeyType.Ed25519, 'a comment')
+    file: Final[Path] = tmp_path / 'key.pub'
+    file.write_text(f'{key.public}\n')
+    shown: Final[str] = subprocess.run(
+        ['ssh-keygen', '-l', '-f', str(file)], capture_output=True, check=True, text=True
+    ).stdout
+
+    assert fingerprint(key.public) == f'ssh-ed25519 {shown.split()[1]}'
 
 
 def test_every_directory_comes_before_its_contents(settings: Settings, host: HostSettings) -> None:
