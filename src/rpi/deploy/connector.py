@@ -7,7 +7,7 @@ with the same options and pinned host keys as the rest of the project. It also s
 input stream. pyinfra itself would put it into a command line, which every process on the Raspberry Pi can read.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from io import IOBase
 from pathlib import Path
 from typing import IO, Final, NamedTuple, ReadOnly, TypedDict, Unpack, cast, final, override
@@ -28,6 +28,7 @@ from pyinfra.connectors.util import CommandOutput, make_unix_command_for_host, r
 
 import gevent
 
+from rpi.keychain import KeychainError
 from rpi.quoting import shell
 from rpi.remote import Connection
 
@@ -39,7 +40,8 @@ class ConnectorData(TypedDict):
     """What the inventory has to provide for a host."""
 
     connection: ReadOnly[Connection]
-    sudo_password: ReadOnly[str]
+    # Called once, when the host is connected.
+    read_sudo_password: ReadOnly[Callable[[], str]]
 
 
 # A lost connection or power cut must not leave half a file, which could keep the Raspberry Pi from starting or let
@@ -82,14 +84,16 @@ class OpenSshConnector(BaseConnector):
     data_cls = ConnectorData
     data_meta = {  # ruff: ignore[mutable-class-default] (the base class declares the type)
         'connection': DataMeta('How to log in'),
-        'sudo_password': DataMeta('The password of the user'),
+        'read_sudo_password': DataMeta('How to get the password of the user'),
     }
 
     def __init__(self, state: State, host: Host) -> None:
         """Create the connector for one host, without connecting."""
         super().__init__(state, host)
         self._connection: Final[Connection] = self.data['connection']
-        self._sudo_password: Final[str] = self.data['sudo_password']
+        self._read_sudo_password: Final[Callable[[], str]] = self.data['read_sudo_password']
+        # Empty until the host is connected.
+        self._sudo_password: str = ''
         # For the socket of the shared connection. Exists while the host is connected.
         self._directory: Path | None = None
 
@@ -100,6 +104,12 @@ class OpenSshConnector(BaseConnector):
 
     @override
     def connect(self) -> None:
+        try:
+            self._sudo_password = self._read_sudo_password()
+        except KeychainError as error:
+            # Any other type would end the run for all hosts.
+            raise ConnectError(str(error)) from None
+
         # Below /tmp, because the path of a socket may have only about 100 characters and macOS's own directory for
         # temporary files uses half of them.
         self._directory = Path(tempfile.mkdtemp(prefix='rpi-', dir='/tmp'))

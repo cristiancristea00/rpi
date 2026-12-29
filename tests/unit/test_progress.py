@@ -23,7 +23,16 @@ _SSH: Final[tuple[str, ...]] = (
 _INVENTORY: Final[str] = """\
 from pathlib import Path
 
+from rpi.keychain import KeychainError
 from rpi.remote import Connection
+
+
+def read_password(name):
+    if name == 'forgotten':
+        raise KeychainError('the Keychain does not have its password')
+
+    return ''
+
 
 everyone = [
     (
@@ -32,7 +41,7 @@ everyone = [
             'connection': Connection(
                 host_name=name, user='test', address=name, port=22, known_hosts=Path('none'), identity_file=None
             ),
-            'sudo_password': '',
+            'read_sudo_password': lambda name=name: read_password(name),
         }},
     )
     for name in {names!r}
@@ -180,6 +189,14 @@ def test_an_exception_hides_no_result(tmp_path: Path) -> None:
         '[ERROR] 1 unchanged, 1 changed, 0 failed, 1 not run',
         '[INFO] changed: Greetings: Explode',
     )
+
+
+def test_a_host_without_a_password_does_not_stop_the_others(tmp_path: Path) -> None:
+    run: Final[_Run] = _run(tmp_path, hosts=('one', 'forgotten'))
+
+    assert run.exit_code == 1
+    assert run.of('forgotten') == ('[ERROR] the Keychain does not have its password',)
+    assert run.of('one')[-1] == '[INFO] 1 unchanged, 0 changed, 0 failed'
 
 
 def test_a_slow_operation_says_what_it_is(tmp_path: Path) -> None:

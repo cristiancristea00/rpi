@@ -32,15 +32,15 @@ _SSH: Final[tuple[str, ...]] = (
 @final
 class _Sent:
     def __init__(self, directory: Path) -> None:
-        self._directory: Final[Path] = directory
+        self.directory: Final[Path] = directory
 
     @property
     def command(self) -> str:
-        return (self._directory / 'command').read_text()
+        return (self.directory / 'command').read_text()
 
     @property
     def content(self) -> bytes:
-        return (self._directory / 'input').read_bytes()
+        return (self.directory / 'input').read_bytes()
 
 
 @pytest.fixture(name='sent')
@@ -56,19 +56,22 @@ def fixture_sent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_S
 
 
 @pytest.fixture(name='connector')
-def fixture_connector(tmp_path: Path) -> OpenSshConnector:
+def fixture_connector(sent: _Sent) -> Iterator[OpenSshConnector]:
     connection = Connection(
         host_name='rpi5',
         user='alice',
         address='127.0.0.1',
         port=1,
-        known_hosts=tmp_path / 'known_hosts',
+        known_hosts=sent.directory / 'known_hosts',
         identity_file=None,
     )
-    inventory = Inventory(([('@openssh/rpi5', {'connection': connection, 'sudo_password': 'secret'})], {}))
+    inventory = Inventory(([('@openssh/rpi5', {'connection': connection, 'read_sudo_password': lambda: 'secret'})], {}))
     state = State(inventory, Config())
 
-    return OpenSshConnector(state, inventory.get_host('rpi5'))
+    connector = OpenSshConnector(state, inventory.get_host('rpi5'))
+    connector.connect()
+    yield connector
+    connector.disconnect()
 
 
 def test_a_command_runs_as_the_user(connector: OpenSshConnector, sent: _Sent) -> None:
