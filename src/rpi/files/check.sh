@@ -16,7 +16,8 @@ set -u
 failures=0
 
 # Usage: check DESCRIPTION COMMAND... Writes whether the command succeeded, and
-# what it printed, which is the value that it has judged.
+# what it printed, which is the value that it has judged, unless the description
+# names the same one.
 check() {
     local description=$1 value status=0
 
@@ -26,6 +27,7 @@ check() {
     value=${value# }
 
     if [ "$status" -eq 0 ]; then
+        case $description in *"$value"*) value= ;; esac
         log INFO "$description${value:+: $value}"
     else
         log ERROR "Not true: $description${value:+: $value}"
@@ -92,12 +94,21 @@ time_is_authenticated() {
         END { exit !found }'
 }
 
-tailscale_is_connected() {
-    tailscale version | sed -n '1s/^/version /p'
+tailscale_state() {
     tailscale status --peers=false --json |
         sed -n 's/^ *"BackendState": "\(.*\)",*/\1/p'
-    tailscale status --peers=false --json |
-        grep -q '"BackendState": "Running"'
+}
+
+tailscale_is_connected() {
+    local state
+
+    state=$(tailscale_state)
+    tailscale version | sed -n '1s/^/version /p'
+
+    if [ "$state" != Running ]; then
+        echo "$state"
+        return 1
+    fi
 }
 
 tailscale_has_tag() {
@@ -153,8 +164,10 @@ memory_can_be_limited() {
 
 # Usage: security_module_is_active NAME
 security_module_is_active() {
-    cat /sys/kernel/security/lsm
-    grep -qw "$1" /sys/kernel/security/lsm
+    if ! grep -qw "$1" /sys/kernel/security/lsm; then
+        cat /sys/kernel/security/lsm
+        return 1
+    fi
 }
 
 # The firmware sets a bit for everything that it had to slow down for.
@@ -180,19 +193,28 @@ wifi_is_connected() {
     local status
 
     status=$(wifi_status)
-    echo "$status" | grep -E '^(wpa_state|key_mgmt|freq)='
-    echo "$status" | grep -q '^wpa_state=COMPLETED'
+    echo "$status" | grep -E '^(key_mgmt|freq)='
+
+    if ! echo "$status" | grep -q '^wpa_state=COMPLETED'; then
+        echo "$status" | grep '^wpa_state='
+        return 1
+    fi
 }
 
-# Usage: wifi_has_address START. A connection alone does not give it an address,
-# and without one it is of no use.
+# Usage: wifi_has_address [ADDRESS]. A connection alone does not give it an
+# address, and without one it is of no use.
 wifi_has_address() {
     local addresses
 
-    # With a space in front of each, which marks where it starts.
-    addresses=$(ip -4 -o address show dev wlan0 | awk '{ print " " $4 }')
+    addresses=$(ip -4 -o address show dev wlan0 |
+        awk '{ sub("/.*", "", $4); print $4 }')
     echo "${addresses:-none}"
-    [ -n "$addresses" ] && echo "$addresses" | grep -qF " $1"
+
+    if [ $# -eq 0 ]; then
+        [ -n "$addresses" ]
+    else
+        echo "$addresses" | grep -qxF "$1"
+    fi
 }
 
 check 'Every service runs' services_run
@@ -209,6 +231,7 @@ case $kernel_nights in
 esac
 
 check "The kernel is upgraded $nights" has_kernel_nights
+
 check 'Tailscale is connected' tailscale_is_connected
 check "Tailscale knows it as $tailscale_tag" tailscale_has_tag
 
@@ -240,11 +263,10 @@ if [ "$uses_wifi" = yes ]; then
     check 'Wi-Fi is connected' wifi_is_connected
 
     if [ -n "$wifi_address" ]; then
-        # With the slash, 10.0.0.2 is not taken for the start of 10.0.0.20.
         check "Wi-Fi has the address $wifi_address" \
-            wifi_has_address "$wifi_address/"
+            wifi_has_address "$wifi_address"
     else
-        check 'Wi-Fi has an IPv4 address' wifi_has_address ''
+        check 'Wi-Fi has an IPv4 address' wifi_has_address
     fi
 fi
 
