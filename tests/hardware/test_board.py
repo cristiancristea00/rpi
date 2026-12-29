@@ -169,11 +169,20 @@ def test_ssh_answers_on_the_address_of_the_wifi(raspberry_pi: RaspberryPi) -> No
 
     # This does not prove that the packets go over Wi-Fi: while the cable is connected, Linux may answer over that.
     address: Final[str] = raspberry_pi.shell(
-        'ip -4 -o address show dev wlan0 | awk \'{ split($4, parts, "/"); print parts[1]; exit }\''
+        # It can take some time after a start until WPA3 works and the router answers.
+        shell(t'end=$(($(date +%s) + {int(_CONNECT_SECONDS)}))\n')
+        + r"""
+        address() { ip -4 -o address show dev wlan0 | awk '{ split($4, parts, "/"); print parts[1]; exit }'; }
+
+        while [ -z "$(address)" ] && [ "$(date +%s)" -lt "$end" ]; do sleep 1; done
+
+        address
+        """
     ).strip()
     connection: Final[Connection] = copy.replace(raspberry_pi.connection, address=address)
 
     assert address
+    assert raspberry_pi.host.wifi_address in {None, address}
     assert connection.find_problem() is None
 
 

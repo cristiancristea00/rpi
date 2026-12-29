@@ -1,0 +1,5 @@
+# Options of busybox syslogd. -t drops the times that programs send, which can be
+# in another time zone. By default, the log starts anew after 200 KB and keeps one
+# old copy, which a single "rpi apply" fills with the commands of sudo. The
+# messages of the last start would be gone. This keeps 2 MB and three old copies.
+SYSLOGD_OPTS="-t -s 2048 -b 3"

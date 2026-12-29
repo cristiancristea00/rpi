@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The base system: time zone, consoles, file systems, and scheduled jobs."""
 
+from typing import Final
+
 from pyinfra.api import deploy
 from pyinfra.operations import files
 
@@ -10,6 +12,8 @@ from rpi.settings import SiteSettings
 
 
 __all__ = ['configure_system']
+
+_SYSLOG_CONFIGURATION: Final[str] = '/etc/conf.d/syslog'
 
 
 @deploy('Base system')
@@ -50,5 +54,8 @@ def configure_system(site: SiteSettings) -> None:
     for command in ('health', 'mem', 'ports'):
         install_file(f'/usr/local/bin/{command}', mode='755')
 
+    # Before crond, which it stops and starts together with itself.
+    install_file(_SYSLOG_CONFIGURATION)
+    run_service('syslog', _SYSLOG_CONFIGURATION, runlevel='boot')
     # Every program reads the time zone only once.
     run_service('crond', '/etc/localtime')

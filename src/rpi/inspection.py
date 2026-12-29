@@ -55,6 +55,7 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
                 'tailscale_address': host.tailscale_address or '',
                 'tailscale_tag': host.tailscale_tag,
                 'uses_wifi': 'yes' if host.wifi else 'no',
+                'wifi_address': host.wifi_address or '',
             },
             sudo_password=sudo_password,
         )

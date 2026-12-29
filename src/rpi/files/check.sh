@@ -11,7 +11,7 @@ set -u
 : "${board:?}" "${has_boot_order:?}" "${has_fan:?}" "${kernel_options:?}"
 : "${tailscale_tag:?}" "${uses_wifi:?}"
 # Empty if hosts.toml does not name one.
-: "${tailscale_address?}"
+: "${tailscale_address?}" "${wifi_address?}"
 
 failures=0
 
@@ -88,6 +88,12 @@ wifi_is_connected() {
     wifi_status | grep -q '^wpa_state=COMPLETED'
 }
 
+# Usage: wifi_has_address START. A connection alone does not give it an address,
+# and without one it is of no use.
+wifi_has_address() {
+    ip -4 -o address show dev wlan0 | grep -qF " inet $1"
+}
+
 check 'Every service runs' services_run
 check 'The kernel has its modules' test -d "/lib/modules/$(uname -r)"
 check 'The kernel has the wanted options' has_kernel_options
@@ -128,6 +134,15 @@ fi
 
 if [ "$uses_wifi" = yes ]; then
     check 'Wi-Fi is connected' wifi_is_connected
+
+    if [ -n "$wifi_address" ]; then
+        # With the slash, 10.0.0.2 is not taken for the start of 10.0.0.20.
+        check "Wi-Fi has the address $wifi_address" \
+            wifi_has_address "$wifi_address/"
+    else
+        check 'Wi-Fi has an IPv4 address' wifi_has_address ''
+    fi
+
     log INFO "Wi-Fi uses $(wifi_status | sed -n 's/^key_mgmt=//p')"
 fi
 

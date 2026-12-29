@@ -100,6 +100,8 @@ def render_wpa_supplicant_service(*, user: str) -> str:
         f'wpa_supplicant_if="{WIRELESS}"\n'
         'respawn_delay=2\n'
         'respawn_max=0\n'
+        '# Into the system log. Without this, nothing tells why a connection fails.\n'
+        'wpa_supplicant_args="-s"\n'
     )
 
 
@@ -119,6 +121,8 @@ def _render_dhcp(host: HostSettings, interface: str, metric: int, *, before: Seq
 
     return (
         f'auto {interface}\niface {interface} inet dhcp\n    dhcp-hostname {host.name}\n    metric {metric}\n'
+        # Into the system log, which then tells why an interface has no address.
+        '    udhcpc-opts -S\n'
     ) + ''.join(f'    pre-up {command}\n' for command in commands)
 
 
