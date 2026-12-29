@@ -14,6 +14,7 @@ SSH. The Raspberry Pi needs only a shell.
 | `src/rpi/deploy/`    | The pyinfra configuration: `tasks/` and their `files/`  |
 | `tests/unit/`        | Tests that need no other machine                        |
 | `tests/vm/`          | Tests that install Alpine in a virtual machine (QEMU)   |
+| `tests/hardware/`    | Tests of a Raspberry Pi that is installed               |
 
 ## Checks
 
@@ -32,6 +33,8 @@ gh actions-lock && uv run --group shell --group workflows actionlint &&
     uv run --group workflows zizmor .github
 # After a change to what runs on a Raspberry Pi; takes about three minutes:
 uv run pytest tests/vm -n 6 --dist loadfile
+# By hand, on one in hosts.toml; keeps it busy for ten minutes and restarts it:
+uv run pytest tests/hardware --board pi5 -v -s
 ```
 
 ## Conventions
