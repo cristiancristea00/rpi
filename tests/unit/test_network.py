@@ -19,6 +19,8 @@ def test_the_cable_is_preferred_over_wifi(host: HostSettings) -> None:
     metrics = dict(re.findall(r'iface (\w+) inet dhcp\n    dhcp-hostname rpi5\n    metric (\d+)\n', interfaces))
 
     assert int(metrics['eth0']) < int(metrics['wlan0'])
+    # The metric of an interface does not count for IPv6.
+    assert dict(re.findall(r'net\.ipv6\.conf\.(\w+)\.ra_defrtr_metric=(\d+)', interfaces)) == metrics
 
 
 def test_wifi_is_left_out_when_not_wanted(host: HostSettings) -> None:

@@ -1,8 +1,14 @@
 {
+    "default-network-opts": {
+        "bridge": {
+            "com.docker.network.enable_ipv6": "true"
+        }
+    },
     "dns": [
         "169.254.53.53"
     ],
     "icc": false,
+    "ipv6": true,
     "log-driver": "local",
     "log-opts": {
         "max-file": "3",

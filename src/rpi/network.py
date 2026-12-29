@@ -126,6 +126,8 @@ def _render_dhcp(host: HostSettings, interface: str, metric: int, *, before: Seq
     parameters: Final[Sequence[str]] = (
         # Docker can turn on forwarding. After that, Linux listens to the router over IPv6 only with the value 2.
         f'net.ipv6.conf.{interface}.accept_ra=2',
+        # `metric` counts for IPv4 only.
+        f'net.ipv6.conf.{interface}.ra_defrtr_metric={metric}',
         # The other interface takes over when a cable is unplugged. Linux would go on sending into the unplugged one.
         f'net.ipv4.conf.{interface}.ignore_routes_with_linkdown=1',
         f'net.ipv6.conf.{interface}.ignore_routes_with_linkdown=1',

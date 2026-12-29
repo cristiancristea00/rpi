@@ -109,7 +109,7 @@ def test_the_next_provider_is_asked_only_if_the_first_does_not_answer(observed: 
     assert any(address in _servers(observed) for address in ('1.1.1.2', '1.0.0.2', '2606:4700:'))
 
 
-def test_containers_use_the_resolver(configured: Installation) -> None:
+def test_containers_use_the_resolver_and_have_ipv6(configured: Installation) -> None:
     configured.root_shell('docker network create names')
 
     for network in ('bridge', 'names'):
@@ -117,6 +117,8 @@ def test_containers_use_the_resolver(configured: Installation) -> None:
 
         assert 'Name:' in configured.root_shell(f'{run} nslookup alpinelinux.org')
         assert _NO_ADDRESS in configured.root_shell(f'{run} nslookup -type=a {_MALWARE}')
+        assert 'scope global' in configured.root_shell(f'{run} ip -6 address show dev eth0')
+        assert 'default' in configured.root_shell(f'{run} ip -6 route')
 
     assert CONTAINER_RESOLVER in configured.root_shell('docker run --rm busybox cat /etc/resolv.conf')
     configured.root_shell('docker network rm names')
@@ -130,8 +132,10 @@ def test_the_resolver_needs_little_memory(configured: Installation) -> None:
     assert configured.shell('stat -c %U "/proc/$(pidof coredns)"').strip() == 'coredns'
 
 
-def test_the_resolver_comes_back_after_a_restart(configured: Installation) -> None:
+def test_the_cable_comes_first_for_ipv6_too(configured: Installation) -> None:
     configured.restart()
 
-    # The address for containers comes from the configuration of the interfaces.
+    assert configured.shell('cat /proc/sys/net/ipv6/conf/eth0/ra_defrtr_metric').strip() == '100'
+    assert 'metric 100' in configured.shell('ip -6 route show default dev eth0')
+    # Also after the start, when the address for containers comes from the configuration of the interfaces.
     assert 'Name:' in configured.root_shell('docker run --rm busybox nslookup alpinelinux.org')
