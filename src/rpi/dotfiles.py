@@ -90,7 +90,7 @@ def _read_package(settings: DotfilesSettings, package: str) -> Iterator[_Member]
 
     if result.returncode != 0:
         reason: Final[str] = result.stderr.decode(errors='replace').strip()
-        message: Final[str] = f'{settings.path} has no {tree}: {reason}'
+        message: Final[str] = f'The repository {settings.path} has no {tree}: {reason}'
         raise DotfilesError(message)
 
     with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:

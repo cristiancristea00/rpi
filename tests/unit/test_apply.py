@@ -110,4 +110,4 @@ def test_a_boot_order_that_stays_is_reported(
     host: Final[HostSettings] = settings.host('rpi5')
     apply_module._report_bootloader(user_connection(settings, host), host)
 
-    assert ('rpi5 (Raspberry Pi 5) keeps its boot order' in caplog.text) is is_reported
+    assert ('Raspberry Pi 5 (rpi5) keeps its boot order' in caplog.text) is is_reported

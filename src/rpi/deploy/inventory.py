@@ -24,6 +24,8 @@ def _host_data(host: HostSettings) -> dict[str, object]:
         'connection': user_connection(_SETTINGS, host),
         # Read only for a host that is connected, so that one without a password does not stop the others.
         'read_sudo_password': functools.partial(read_secret, user_password(host)),
+        # What the lines about the operations start with.
+        'label': _SETTINGS.short_label(host),
         'settings': _SETTINGS,
         'host_settings': host,
     }

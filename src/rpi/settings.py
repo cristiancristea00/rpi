@@ -70,7 +70,7 @@ class Board(enum.StrEnum):
             case Board.Rpi5:
                 return 'Raspberry Pi 5'
             case Board.Virtual:
-                return 'virtual machine'
+                return 'Virtual machine'
 
 
 @final
@@ -187,8 +187,8 @@ class HostSettings:
 
     @property
     def label(self) -> str:
-        """The name for messages, which says what kind of machine it is."""
-        return f'{self.name} ({self.board.model})'
+        """The name for messages. It starts with the model, because a message starts with a capital letter."""
+        return f'{self.board.model} ({self.name})'
 
     @property
     def tailscale_tag(self) -> str:
@@ -216,6 +216,12 @@ class Settings:
     dotfiles: Final[DotfilesSettings | None]
     hosts: Final[tuple[HostSettings, ...]]
 
+    def short_label(self, host: HostSettings) -> str:
+        """Return the model of `host`, followed by its name only if another host has the same model."""
+        is_unique: Final[bool] = sum(other.board is host.board for other in self.hosts) == 1
+
+        return host.board.model if is_unique else host.label
+
     def host(self, name: str) -> HostSettings:
         """Return the host called `name`.
 
@@ -227,7 +233,7 @@ class Settings:
                 return host
 
         known: Final[str] = ', '.join(host.name for host in self.hosts)
-        message: Final[str] = f'there is no host called {name!r}; hosts.toml has: {known}'
+        message: Final[str] = f'There is no host called {name!r}; hosts.toml has: {known}'
         raise SettingsError(message)
 
 
@@ -368,7 +374,7 @@ class _Table:
         """
         if self._remaining:
             names: Final[str] = ', '.join(self.name_of(key) for key in self._remaining)
-            message: Final[str] = f'unknown settings: {names}'
+            message: Final[str] = f'these settings are unknown: {names}'
             raise SettingsError(message)
 
 
@@ -392,13 +398,14 @@ def load_settings(path: Path) -> Settings:
     try:
         text: Final[str] = path.read_text()
     except FileNotFoundError:
-        message = f'{path} does not exist; copy hosts.example.toml to {path.name} and fill it in'
+        message = f'The file {path} does not exist; copy hosts.example.toml to {path.name} and fill it in'
         raise SettingsError(message) from None
 
     try:
         return parse_settings(text)
     except SettingsError as error:
-        message = f'{path.name}: {error}'
+        # So what the parser says goes on in the middle of a sentence.
+        message = f'In {path.name}, {error}'
         raise SettingsError(message) from None
 
 
@@ -411,7 +418,7 @@ def parse_settings(text: str) -> Settings:
     try:
         root: Final[_Table] = _Table(tomllib.loads(text), path='')
     except tomllib.TOMLDecodeError as error:
-        message: Final[str] = f'not valid TOML: {error}'
+        message: Final[str] = f'the text is not valid TOML: {error}'
         raise SettingsError(message) from None
 
     user: Final[UserSettings] = _parse_user(root.take_table('user'))

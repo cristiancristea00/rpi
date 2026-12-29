@@ -215,7 +215,10 @@ def _describe(installer: Connection, host: HostSettings) -> Target:
         raise InstallationError(message)
 
     if not _is_board(facts['model'], host.board):
-        message = f'{host.name} is a {facts["model"]!r}, but hosts.toml says {host.board}'
+        message = (
+            f'The machine at {host.address} is a {facts["model"] or "virtual machine"!r}, but hosts.toml says that '
+            f'{host.name} is a {host.board.model}'
+        )
         raise InstallationError(message)
 
     disk_sectors: Final[int] = int(facts['disk_sectors'] or 0)
@@ -256,7 +259,7 @@ def _is_board(model: str, board: Board) -> bool:
 
 def _wait_until_reachable(connection: Connection, host: HostSettings) -> None:
     if not connection.known_hosts.exists():
-        message = f'the host keys of {host.label} are not known; run: uv run rpi prepare {host.name} <volume>'
+        message = f'The host keys of {host.label} are not known; run: uv run rpi prepare {host.name} <volume>'
         raise InstallationError(message)
 
     began: Final[float] = time.monotonic()

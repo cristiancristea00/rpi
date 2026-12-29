@@ -190,7 +190,7 @@ class OpenSshConnector(BaseConnector):
         )
 
         if exit_code != 0:
-            message: Final[str] = f'writing {remote_filename} failed: {output.stderr}'
+            message: Final[str] = f'Writing {remote_filename} failed: {output.stderr}'
             raise OSError(message)
 
         return True

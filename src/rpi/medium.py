@@ -101,16 +101,16 @@ def _require_alpine(volume: Path, latest_version: str) -> None:
     expected: Final[str] = f'alpine-rpi-{latest_version}'
 
     if not marker.is_file():
-        message = f'{volume} is not the boot partition of an Alpine image; flash the image first'
+        message = f'The directory {volume} is not the boot partition of an Alpine image; flash the image first'
         raise MediumError(message)
 
     release: Final[str] = marker.read_text().strip()
 
     if release.split()[:1] != [expected]:
-        message = f'{volume} holds {release!r}, not the latest {expected}; run: uv run rpi image'
+        message = f'The image on {volume} is {release!r}, not the latest {expected}; run: uv run rpi image'
         raise MediumError(message)
 
-    _LOGGER.info('%s holds the image %s', volume, release)
+    _LOGGER.info('The image on %s is %s', volume, release)
 
 
 def _render_boot_settings(host: HostSettings) -> str:

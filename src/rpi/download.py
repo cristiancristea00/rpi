@@ -68,7 +68,7 @@ def fetch_file(url: str, destination: Path) -> None:
 
 def _with_retries[Result](url: str, receive: Callable[[HTTPResponse], Result]) -> Result:
     if not url.startswith('https://'):
-        message = f'{url} is not an https address'
+        message = f'The address {url} is not an https address'
         raise DownloadError(message)
 
     _LOGGER.info('Downloading %s', url)
@@ -77,13 +77,13 @@ def _with_retries[Result](url: str, receive: Callable[[HTTPResponse], Result]) -
         try:
             with urllib.request.urlopen(url, timeout=_TIMEOUT_SECONDS) as response:
                 if not response.url.startswith('https://'):
-                    message = f'{url} leads to {response.url}, which is not an https address'
+                    message = f'The address {url} leads to {response.url}, which is not an https address'
                     raise DownloadError(message)
 
                 return receive(response)
         except (HTTPException, OSError) as error:
             if attempt == _ATTEMPTS or not _is_temporary(error):
-                message = f'downloading {url} failed: {error}'
+                message = f'Downloading {url} failed: {error}'
                 raise DownloadError(message) from error
 
             _LOGGER.warning('The download failed and is tried again (attempt %d of %d): %s', attempt, _ATTEMPTS, error)

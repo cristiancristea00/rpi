@@ -56,7 +56,7 @@ def generate_host_key(key_type: HostKeyType, comment: str) -> HostKey:
                 text=True,
             )
         except subprocess.CalledProcessError as error:
-            message: Final[str] = f'ssh-keygen failed: {error.stderr.strip()}'
+            message: Final[str] = f'Creating a host key failed: {error.stderr.strip()}'
             raise HostKeyError(message) from None
 
         return HostKey(

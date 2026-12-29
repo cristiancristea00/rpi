@@ -80,7 +80,7 @@ def apply(settings: Settings, hosts: Sequence[HostSettings], *, dry_run: bool = 
         _LOGGER.info('Wrote %s for a plain ssh', SSH_CONFIGURATION_FILE)
 
     if result.returncode != 0:
-        message: Final[str] = 'the configuration did not work on every host; the log above says why'
+        message: Final[str] = 'The configuration did not work on every host; the log above says why'
         raise ApplyError(message)
 
 

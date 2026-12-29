@@ -31,7 +31,7 @@ SERVICES: Final[tuple[str, ...]] = (
 _COMMAND_TIMEOUT_SECONDS: Final[float] = 1800.0
 _RESTART_SECONDS: Final[float] = 300.0
 _SUMMARY: Final[re.Pattern[str]] = re.compile(
-    r'\[apply\] \S+: \d+ unchanged, (\d+) changed, (\d+) failed, in \d+ s$', re.MULTILINE
+    r'\[apply\] .+: \d+ unchanged, (\d+) changed, (\d+) failed, in \d+ s$', re.MULTILINE
 )
 
 

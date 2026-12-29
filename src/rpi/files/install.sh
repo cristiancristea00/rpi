@@ -70,7 +70,7 @@ chmod 0600 "$home/.ssh/authorized_keys"
 chown "$user_name:$user_name" "$home/.ssh/authorized_keys"
 # Alpine's installer copies /etc, and nothing else unless it is listed.
 lbu include "$home/.ssh/authorized_keys" > /dev/null
-log INFO "$user_name may log in with $(printf '%s\n' "$authorized_keys" | wc -l) SSH keys"
+log INFO "The user $user_name may log in with $(printf '%s\n' "$authorized_keys" | wc -l) SSH keys"
 
 printf 'Defaults lecture=never\n%%wheel ALL=(ALL:ALL) ALL\n' \
     > /etc/sudoers.d/wheel
@@ -101,7 +101,7 @@ done
 # The names of drives follow the order in which they were found.
 [ "$(sectors_of "$disk")" = "$disk_sectors" ] &&
     [ "$(serial_of "$disk")" = "$disk_serial" ] ||
-    fail "$disk is not the drive any more that was shown"
+    fail "The drive $disk is not the one any more that was shown"
 
 log INFO "Erasing $disk with $disk_sectors sectors and installing Alpine"
 attempt=1
@@ -160,16 +160,16 @@ owner=$(id -u "$user_name"):$(id -g "$user_name")
 
 for path in "$home" "$home/.ssh" "$home/.ssh/authorized_keys"; do
     [ "$(stat -c %u:%g "$target$path")" = "$owner" ] ||
-        fail "$path of the new system does not belong to $user_name"
+        fail "The path $path of the new system does not belong to $user_name"
 done
 
 log INFO "The SSH keys of $user_name are in place"
 grep -q "^$user_name:\\\$6\\\$" "$target/etc/shadow" ||
-    fail "$user_name has no password on the new system"
+    fail "The user $user_name has no password on the new system"
 grep -q '^root:!' "$target/etc/shadow" ||
-    fail 'root is not locked on the new system'
+    fail 'The account root is not locked on the new system'
 
-log INFO "$user_name has a password for sudo, and root is locked"
+log INFO "The user $user_name has a password for sudo, and root is locked"
 
 for service in boot/networking default/sshd default/chronyd; do
     [ -L "$target/etc/runlevels/$service" ] ||

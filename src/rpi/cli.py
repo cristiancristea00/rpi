@@ -130,7 +130,7 @@ def _run_prepare(options: argparse.Namespace) -> None:
 
     # The configuration would turn it off again, and with it the only connection.
     if options.wifi and not host.wifi:
-        message = f'--wifi needs wifi = true for {host.name} in hosts.toml'
+        message = f'The option --wifi needs wifi = true for {host.name} in hosts.toml'
         raise RpiError(message)
 
     passphrase: Final[str | None] = read_secret(WIFI_PASSPHRASE) if options.wifi else None
@@ -160,7 +160,7 @@ def _run_install(options: argparse.Namespace) -> None:
         answer: Final[str] = options.erase or input(f'Type {target.disk} to erase it: ')
 
         if answer != target.disk:
-            message: Final[str] = f'{answer!r} is not {target.disk}; nothing was changed'
+            message: Final[str] = f'The answer {answer!r} is not {target.disk}; nothing was changed'
             raise RpiError(message)
 
     def before_restart(target: Target) -> None:
@@ -216,10 +216,10 @@ def _run_for_each(hosts: Sequence[HostSettings], action: Callable[[HostSettings]
             action(host)
         except RpiError as error:
             _LOGGER.error('%s', error)
-            failed.append(host.name)
+            failed.append(host.label)
 
     if failed:
-        message: Final[str] = f'failed for {", ".join(failed)}'
+        message: Final[str] = f'Not everything worked for {", ".join(failed)}'
         raise RpiError(message)
 
 

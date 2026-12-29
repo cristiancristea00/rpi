@@ -108,7 +108,7 @@ def test_the_ssh_configuration_is_one_that_ssh_understands(connection: Connectio
 def test_a_pi_that_does_not_answer_is_an_error(connection: Connection) -> None:
     assert 'Connection refused' in (connection.find_problem() or '')
 
-    with pytest.raises(RemoteError, match=r'connecting to alice@127\.0\.0\.1 failed'):
+    with pytest.raises(RemoteError, match=r'Connecting to alice@127\.0\.0\.1 failed'):
         connection.run('true')
 
 

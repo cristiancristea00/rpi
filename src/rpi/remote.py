@@ -80,11 +80,11 @@ class Connection:
         )
 
         if result.returncode == _CONNECTION_FAILED:
-            message = f'connecting to {self.user}@{self.address} failed'
+            message = f'Connecting to {self.user}@{self.address} failed'
             raise RemoteError(message)
 
         if result.returncode != 0:
-            message = f'a script on {self.address} failed with exit code {result.returncode}'
+            message = f'A script on {self.address} failed with exit code {result.returncode}'
             raise RemoteError(message)
 
         return result.stdout
@@ -125,7 +125,7 @@ class Connection:
         match: Final[re.Match[str] | None] = _KEY_EXCHANGE.search(result.stderr)
 
         if result.returncode != 0 or match is None:
-            message: Final[str] = f'connecting to {self.user}@{self.address} failed'
+            message: Final[str] = f'Connecting to {self.user}@{self.address} failed'
             raise RemoteError(message)
 
         return match['method']

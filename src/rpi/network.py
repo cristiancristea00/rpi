@@ -59,12 +59,12 @@ def require_passphrase(passphrase: str) -> None:
             written.
     """
     if _PASSPHRASE.fullmatch(passphrase) is None:
-        message = 'the wireless passphrase must be 8 to 63 printable ASCII characters'
+        message = 'The Wi-Fi passphrase must be 8 to 63 printable ASCII characters'
         raise PassphraseError(message)
 
     # wpa_supplicant takes a # for the start of a comment unless the quotes before it are paired.
     if '"' in passphrase and '#' in passphrase:
-        message = 'the wireless passphrase must not have both a " and a #, which wpa_supplicant cannot read'
+        message = 'The Wi-Fi passphrase must not have both a " and a #, which wpa_supplicant cannot read'
         raise PassphraseError(message)
 
 

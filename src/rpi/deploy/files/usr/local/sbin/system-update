@@ -157,9 +157,9 @@ for entry in $services; do
         log INFO "Restarting $service, which uses replaced files"
 
         if logged rc-service "$service" restart; then
-            log INFO "$service runs with the new files"
+            log INFO "The service $service runs with the new files"
         else
-            log ERROR "$service did not restart"
+            log ERROR "The service $service did not restart"
             failed=1
         fi
 

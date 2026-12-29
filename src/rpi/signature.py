@@ -47,7 +47,7 @@ def verify_signature(file: Path, signature: Path) -> None:
     }
 
     if signers != {_FINGERPRINT}:
-        message: Final[str] = f"{file.name} is not signed with Alpine's release key"
+        message: Final[str] = f"The file {file.name} is not signed with Alpine's release key"
         raise SignatureError(message)
 
     _LOGGER.info("The signature was made with Alpine's release key %s", _FINGERPRINT)
@@ -62,7 +62,7 @@ def _run_gpg(home: str, *arguments: str) -> str:
             text=True,
         )
     except FileNotFoundError:
-        message = "checking Alpine's signature needs GnuPG; run: brew install gnupg"
+        message = "Checking Alpine's signature needs GnuPG; run: brew install gnupg"
         raise SignatureError(message) from None
 
     if result.returncode != 0:

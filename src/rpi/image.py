@@ -64,7 +64,7 @@ def _require_checksum(file: Path, release: Release) -> None:
     actual: Final[str] = _sha256_of(file)
 
     if actual != release.sha256:
-        message: Final[str] = f'{release.url} has the checksum {actual}, not the published {release.sha256}'
+        message: Final[str] = f'The file {release.url} has the checksum {actual}, not the published {release.sha256}'
         raise ImageError(message)
 
     _LOGGER.info('The SHA-256 checksum is the published one: %s', actual)

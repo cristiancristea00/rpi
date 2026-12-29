@@ -40,9 +40,11 @@ _STAGES: Final[Mapping[str, str | None]] = frozendict(
         'Loading config...': None,
         'Loading inventory...': None,
         'Connecting to hosts...': 'Connecting',
-        'Connected': 'connected',
+        'Connected': 'Connected',
         'Preparing operation files...': 'Comparing the current state with the wanted one',
         'Skipping change detection': None,
+        # An operation that only another host needs. The line does not name it.
+        'Skipped': None,
         'Beginning operation run...': 'Making the changes',
         'Disconnecting from hosts...': None,
         # The reason was logged for each host.
@@ -116,7 +118,7 @@ class ProgressLog(BaseStateCallback):
             position=progress.position,
             began=time.monotonic(),
             reminder=gevent.spawn_later(
-                _SLOW_SECONDS, _LOGGER.info, '%s running    %s', place, _operation_name(state, op_hash)
+                _SLOW_SECONDS, _LOGGER.info, '%s Running    %s', place, _operation_name(state, op_hash)
             ),
         )
 
@@ -145,7 +147,7 @@ class ProgressLog(BaseStateCallback):
         name: Final[str] = _operation_name(state, op_hash)
         progress.failed.append(name)
         _LOGGER.error(
-            '%s failed     %s (%.1f s)',
+            '%s Failed     %s (%.1f s)',
             _render_place(host, position=running.position, total=progress.total),
             name,
             time.monotonic() - running.began,
@@ -164,20 +166,21 @@ class ProgressLog(BaseStateCallback):
         seconds: Final[float] = time.monotonic() - self._began
 
         for name, progress in self._hosts.items():
-            self._finish_interrupted(state, state.inventory.get_host(name), progress=progress)
+            host = state.inventory.get_host(name)
+            self._finish_interrupted(state, host, progress=progress)
             done = progress.unchanged + len(progress.changed) + len(progress.failed)
             missing = f', {progress.total - done} not run' if done < progress.total else ''
             _LOGGER.log(
                 logging.ERROR if progress.failed or missing else logging.INFO,
                 '%s: %d unchanged, %d changed, %d failed%s, in %.0f s',
-                *(name, progress.unchanged, len(progress.changed), len(progress.failed), missing, seconds),
+                *(_label(host), progress.unchanged, len(progress.changed), len(progress.failed), missing, seconds),
             )
 
             for operation in progress.changed:
-                _LOGGER.info('%s: changed: %s', name, operation)
+                _LOGGER.info('%s: Changed: %s', _label(host), operation)
 
             for operation in progress.failed:
-                _LOGGER.error('%s: failed: %s', name, operation)
+                _LOGGER.error('%s: Failed: %s', _label(host), operation)
 
     def _finish_interrupted(self, state: State, host: Host, *, progress: _HostProgress) -> None:
         # An exception on one host ends the run for all, and pyinfra then calls none of the hooks that report a result.
@@ -203,14 +206,14 @@ class ProgressLog(BaseStateCallback):
         _LOGGER.info(
             '%s %-10s %s%s',
             _render_place(host, position=running.position, total=progress.total),
-            'changed' if has_changed else 'unchanged',
+            'Changed' if has_changed else 'Unchanged',
             name,
             f' ({seconds:.1f} s)' if has_changed or seconds >= _NOTABLE_SECONDS else '',
         )
 
         if has_changed:
             for line in _readable_lines((*result.stdout_lines, *result.stderr_lines)):
-                _LOGGER.info('%s:     %s', host.name, line)
+                _LOGGER.info('%s:     %s', _label(host), line)
 
 
 def write_summary() -> None:
@@ -242,9 +245,9 @@ def _write_plan(state: State) -> None:
         ]
 
         for change in changes:
-            _LOGGER.info('%s: would change: %s', host.name, change)
+            _LOGGER.info('%s: Would change: %s', _label(host), change)
 
-        _LOGGER.info('%s: %d of %d operations would change something', host.name, len(changes), len(operations))
+        _LOGGER.info('%s: %d of %d operations would change something', _label(host), len(changes), len(operations))
 
 
 def _progress_logs(state: State) -> Iterator[ProgressLog]:
@@ -262,7 +265,12 @@ def _operation_name(state: State, op_hash: str) -> str:
 
 
 def _render_place(host: Host, *, position: int, total: int) -> str:
-    return f'{host.name}: [{position:{len(str(total))}}/{total}]'
+    return f'{_label(host)}: [{position:{len(str(total))}}/{total}]'
+
+
+def _label(host: Host) -> str:
+    # The inventory of this project has one, which starts with the model.
+    return host.data.get('label') or host.name
 
 
 def _readable_lines(lines: Sequence[str]) -> Iterator[str]:
@@ -277,17 +285,17 @@ def _readable_lines(lines: Sequence[str]) -> Iterator[str]:
 def _forward(level: int, text: str) -> None:
     # pyinfra puts the name of the host in front of a line, without a mark that tells it from the text.
     first, _, rest = text.partition(' ')
-    is_from_host: Final[bool] = first in _host_names()
-    message: Final[str] = rest.strip() if is_from_host else text
+    label: Final[str | None] = _labels().get(first)
+    message: Final[str] = text if label is None else rest.strip()
 
     replacement: Final[str | None] = None if message.startswith(_REPLACED) else _STAGES.get(message, message)
 
     if replacement:
-        _LOGGER.log(level, '%s%s', f'{first}: ' if is_from_host else '', replacement)
+        _LOGGER.log(level, '%s%s', '' if label is None else f'{label}: ', replacement)
 
 
-def _host_names() -> frozenset[str]:
+def _labels() -> Mapping[str, str]:
     if not ctx_state.isset() or not ctx_state.get().initialised:
-        return frozenset()
+        return {}
 
-    return frozenset(host.name for host in ctx_state.get().inventory)
+    return {host.name: _label(host) for host in ctx_state.get().inventory}

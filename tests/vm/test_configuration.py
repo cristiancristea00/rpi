@@ -27,7 +27,7 @@ def test_a_second_run_changes_nothing(configured: Installation) -> None:
 def test_a_dry_run_shows_what_would_change(configured: Installation) -> None:
     configured.root_shell('echo x > /etc/motd')
 
-    assert 'would change: Base system: Write /etc/motd\n' in configured.rpi('apply', '--dry-run')
+    assert 'Virtual machine: Would change: Base system: Write /etc/motd\n' in configured.rpi('apply', '--dry-run')
     assert configured.shell('cat /etc/motd') == 'x\n'
 
 

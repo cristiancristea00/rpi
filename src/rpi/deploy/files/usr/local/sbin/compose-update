@@ -92,7 +92,7 @@ consider() {
         # If nobody could ask, nothing is known about a newer version.
         ! grep -qxF "$name" "$work/unsure" || return 0
 
-        log INFO "$name has no new version"
+        log INFO "The image $name has no new version"
 
         # The newest version is the old one again.
         if [ "$newest" != - ]; then stop_waiting "$name" "$broken"; fi
@@ -106,7 +106,7 @@ consider() {
 
     if [ "$runs_to_wait" -eq 1 ] ||
         { [ "$runs" -ge "$runs_to_wait" ] && [ "$new" != "$broken" ]; }; then
-        log INFO "$name has a new version"
+        log INFO "The image $name has a new version"
         stop_waiting "$name" "$broken"
         echo "$name" >> "$work/accepted"
         return
@@ -117,12 +117,12 @@ consider() {
     remember "$name" "$new" "$runs" "$total" "$broken"
 
     if [ "$new" = "$broken" ]; then
-        log WARNING "$name waits for a version after the one that did not work"
+        log WARNING "The image $name waits for a version after the one that did not work"
     elif [ "$total" -ge "$runs_to_report" ]; then
-        log ERROR "$name changes too often to ever be used; run update-now"
+        log ERROR "The image $name changes too often to ever be used; run update-now"
         failed=1
     else
-        log INFO "$name has a new version, which waits (night $runs of $runs_to_wait)"
+        log INFO "The image $name has a new version, which waits (night $runs of $runs_to_wait)"
     fi
 }
 
@@ -180,18 +180,18 @@ update() {
     start || status=$?
 
     case $status-$changed in
-        0-no) log INFO "$1 is up to date" ;;
-        0-yes) log INFO "$1 runs with new images" ;;
+        0-no) log INFO "The project $1 is up to date" ;;
+        0-yes) log INFO "The project $1 runs with new images" ;;
         2-*)
-            log WARNING "$1 is still starting"
+            log WARNING "The project $1 is still starting"
             slow=1
             ;;
         *-no)
-            log ERROR "$1 does not work"
+            log ERROR "The project $1 does not work"
             failed=1
             ;;
         *)
-            log ERROR "$1 does not work with its new images and gets the old ones back"
+            log ERROR "The project $1 does not work with its new images and gets the old ones back"
             failed=1
 
             while read -r image name; do
@@ -211,9 +211,9 @@ update() {
             done < "$work/project/$1"
 
             if start; then
-                log WARNING "$1 runs with its old images again"
+                log WARNING "The project $1 runs with its old images again"
             else
-                log ERROR "$1 does not work with its old images either"
+                log ERROR "The project $1 does not work with its old images either"
             fi
             ;;
     esac
@@ -254,7 +254,7 @@ for file in /srv/compose/*/compose.yaml; do
     name=${project##*/}
 
     if ! logged compose config --quiet; then
-        log ERROR "$name has a mistake in its compose.yaml and is left alone"
+        log ERROR "The project $name has a mistake in its compose.yaml and is left alone"
         failed=1
         continue
     fi
@@ -263,11 +263,11 @@ for file in /srv/compose/*/compose.yaml; do
     containers | cut -d ' ' -f 1,2 | sort -u > "$work/project/$name"
 
     if [ ! -s "$work/project/$name" ]; then
-        log INFO "$name was never started and is left alone"
+        log INFO "The project $name was never started and is left alone"
         continue
     fi
 
-    log INFO "$name uses $(cut -d ' ' -f 2 "$work/project/$name" | tr '\n' ' ')"
+    log INFO "The project $name uses $(cut -d ' ' -f 2 "$work/project/$name" | tr '\n' ' ')"
     echo "$project" >> "$work/projects"
 done
 

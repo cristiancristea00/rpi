@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Final
 
+import copy
 import re
 
 import pytest
@@ -103,7 +104,7 @@ def test_paths_expand_the_home_directory() -> None:
         ('"odd"', '"odd"\nport = 0', 'hosts.rpi4.port must be a port number, not 0'),
         ('"odd"', '"odd"\ncontainer_ports = [80, 70000]', 'hosts.rpi4.container_ports must be port numbers, not 70000'),
         ('"odd"', '"odd"\ncontainer_ports = ["80"]', 'hosts.rpi4.container_ports must hold only whole numbers'),
-        ('"odd"', '"odd"\nkernel_night = "even"', 'unknown settings: hosts.rpi4.kernel_night'),
+        ('"odd"', '"odd"\nkernel_night = "even"', 'these settings are unknown: hosts.rpi4.kernel_night'),
         ('[hosts.rpi4]', '[hosts.Rpi_4]', "'Rpi_4' is not a host name"),
         ('[site]', '[site', 'not valid TOML'),
     ],
@@ -180,7 +181,11 @@ def test_every_kind_of_fan_is_understood(board: str, table: str, fan: Fan) -> No
         ('rpi4', 'type = "switched"\ntemperature = 60', 'hosts.rpi4.fan.pin is missing'),
         ('rpi4', 'type = "switched"\npin = 1\ntemperature = 60', 'fan.pin must be a GPIO number from 2 to 27, not 1'),
         ('rpi4', 'type = "switched"\npin = 14\ntemperature = 81', 'fan.temperature must be degrees Celsius from 30 to'),
-        ('rpi4', f'type = "switched"\npin = 14\ntemperature = 60\n{_CURVE}', 'unknown settings: hosts.rpi4.fan.curve'),
+        (
+            'rpi4',
+            f'type = "switched"\npin = 14\ntemperature = 60\n{_CURVE}',
+            'these settings are unknown: hosts.rpi4.fan.curve',
+        ),
         ('rpi4', 'type = "pwm"\npin = 14', 'hosts.rpi4.fan.pin must be GPIO 12, 13, 18, or 19, not 14'),
         ('rpi4', 'type = "pwm"\npin = 18\ncurve = [50]', 'hosts.rpi4.fan.curve must hold only tables'),
         ('rpi5', 'type = "connector"\ncurve = [{ speed = 30 }]', 'hosts.rpi4.fan.curve[0].temperature is missing'),
@@ -232,4 +237,17 @@ def test_the_fans_in_the_example_file_are_valid() -> None:
 def test_a_label_names_the_model() -> None:
     settings: Final[Settings] = load_settings(_EXAMPLE)
 
-    assert [host.label for host in settings.hosts] == ['rpi5 (Raspberry Pi 5)', 'rpi4 (Raspberry Pi 4)']
+    assert [host.label for host in settings.hosts] == ['Raspberry Pi 5 (rpi5)', 'Raspberry Pi 4 (rpi4)']
+
+
+def test_the_short_label_has_the_name_only_where_it_is_needed() -> None:
+    settings: Final[Settings] = load_settings(_EXAMPLE)
+    rpi5, rpi4 = settings.hosts
+    twins: Final[Settings] = copy.replace(settings, hosts=(rpi5, copy.replace(rpi5, name='attic'), rpi4))
+
+    assert [settings.short_label(host) for host in settings.hosts] == ['Raspberry Pi 5', 'Raspberry Pi 4']
+    assert [twins.short_label(host) for host in twins.hosts] == [
+        'Raspberry Pi 5 (rpi5)',
+        'Raspberry Pi 5 (attic)',
+        'Raspberry Pi 4',
+    ]

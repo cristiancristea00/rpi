@@ -94,7 +94,7 @@ def read_secret(item: KeychainItem) -> str:
     secret: Final[str | None] = os.environ.get(item.environment_variable) or read_stored_secret(item)
 
     if secret is None:
-        message: Final[str] = f'the Keychain does not have {item.description}; run: {item.command}'
+        message: Final[str] = f'The Keychain does not have {item.description}; run: {item.command}'
         raise KeychainError(message)
 
     return secret
@@ -119,7 +119,7 @@ def read_stored_secret(item: KeychainItem) -> str | None:
     if result.returncode != 0:
         # The output is left out, because it can hold the secret.
         message: Final[str] = (
-            f'the Keychain did not give access to {item.description} (security exit code {result.returncode})'
+            f'The Keychain did not give access to {item.description} (security exit code {result.returncode})'
         )
         raise KeychainError(message)
 
@@ -153,7 +153,7 @@ def store_secret(item: KeychainItem, secret: str) -> None:
     line: Final[str] = f'add-generic-password -U -s {_SERVICE} -a {item.account} -X {secret.encode().hex()}\n'
 
     if len(line) > _LONGEST_LINE:
-        message = f'the Keychain cannot store {item.description}, because it is too long'
+        message = f'The Keychain cannot store {item.description}, because it is too long'
         raise KeychainError(message)
 
     result: Final[subprocess.CompletedProcess[str]] = subprocess.run(
@@ -162,7 +162,7 @@ def store_secret(item: KeychainItem, secret: str) -> None:
 
     # The exit code is that of the last command that was read, which proves little.
     if result.returncode != 0 or read_stored_secret(item) != secret:
-        message = f'the Keychain did not store {item.description}'
+        message = f'The Keychain did not store {item.description}'
         raise KeychainError(message)
 
 
