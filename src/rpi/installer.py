@@ -37,6 +37,7 @@ _LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 
 _SECTOR_BYTES: Final[int] = 512
 _SMALLEST_DISK_BYTES: Final[int] = 4_000_000_000
+_STOP_TIMEOUT_SECONDS: Final[float] = 60.0
 _START_TIMEOUT_SECONDS: Final[float] = 300.0
 _RETRY_SECONDS: Final[float] = 3.0
 
@@ -191,6 +192,7 @@ def install(
     _LOGGER.info('Restarting %s, and waiting until %s can log in', host.label, settings.user.name)
     # In the background, so that the connection ends normally before the network goes away.
     installer.run('(sleep 1; reboot) > /dev/null 2>&1 &\n')
+    _wait_until_stopped(installer, host)
     connection: Final[Connection] = user_connection(settings, host)
 
     # The installer has other host keys and does not let the user in, so an answer can only come from the new system.
@@ -257,15 +259,41 @@ def _is_board(model: str, board: Board) -> bool:
     return model in _VIRTUAL_MODELS if board is Board.Virtual else model.startswith(_MODELS[board])
 
 
-def _wait_until_reachable(connection: Connection, host: HostSettings) -> None:
-    if not connection.known_hosts.exists():
-        message = f'The host keys of {host.label} are not known; run: uv run rpi prepare {host.name} <volume>'
-        raise InstallationError(message)
+def _wait_until_stopped(installer: Connection, host: HostSettings) -> None:
+    # Until then, its answers would look like those of a machine that pretends to be the new system.
+    began: Final[float] = time.monotonic()
 
+    while installer.find_problem() is None:
+        if time.monotonic() - began > _STOP_TIMEOUT_SECONDS:
+            _LOGGER.warning(
+                'The installer on %s still runs after %.0f s; turn the power off and on',
+                *(host.label, _STOP_TIMEOUT_SECONDS),
+            )
+            return
+
+        time.sleep(_RETRY_SECONDS)
+
+    _LOGGER.info('The installer on %s stopped after %.0f s', host.label, time.monotonic() - began)
+
+
+def _wait_until_reachable(connection: Connection, host: HostSettings) -> None:
     began: Final[float] = time.monotonic()
     known_problem: str | None = None
 
-    while (problem := connection.find_problem()) is not None:
+    while True:
+        # Each time, because without the file, waiting is of no use, and it may be deleted meanwhile.
+        if not connection.known_hosts.exists():
+            message = (
+                f'The file {connection.known_hosts} with the host keys of {host.label} does not exist; restore it, or '
+                f'start with: uv run rpi prepare {host.name} <volume>'
+            )
+            raise InstallationError(message)
+
+        problem = connection.find_problem()
+
+        if problem is None:
+            break
+
         # Every new reason once, because it shows how far the start is.
         if problem != known_problem:
             _LOGGER.info('No login after %.0f s: %s', time.monotonic() - began, problem)

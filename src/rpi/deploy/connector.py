@@ -117,7 +117,7 @@ class OpenSshConnector(BaseConnector):
 
         if exit_code != 0:
             self.disconnect()
-            raise ConnectError(output.stderr)
+            raise ConnectError(self._connection.explain(output.stderr))
 
     @override
     def disconnect(self) -> None:

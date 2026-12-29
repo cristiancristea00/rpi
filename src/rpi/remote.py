@@ -33,6 +33,8 @@ _ALIVE_INTERVAL_SECONDS: Final[int] = 15
 _ALIVE_QUESTIONS: Final[int] = 4
 # The exit code of `ssh` itself, as opposed to the one of the remote command.
 _CONNECTION_FAILED: Final[int] = 255
+# The last line of what ssh writes if the host keys are not the recorded ones, or if none are recorded.
+_WRONG_HOST_KEYS: Final[str] = 'Host key verification failed.'
 # The scripts that stay on a Raspberry Pi read this file there; the others get it sent along.
 _LOG_LIBRARY: Final[str] = 'deploy/files/usr/local/lib/rpi/log.sh'
 _KEY_EXCHANGE: Final[re.Pattern[str]] = re.compile(r'^debug1: kex: algorithm: (?P<method>\S+)', re.MULTILINE)
@@ -136,7 +138,19 @@ class Connection:
             self.command('true'), capture_output=True, check=False, errors='replace', text=True
         )
 
-        return None if result.returncode == 0 else result.stderr.strip() or f'ssh ended with {result.returncode}'
+        if result.returncode == 0:
+            return None
+
+        return self.explain(result.stderr) or f'ssh ended with {result.returncode}'
+
+    def explain(self, error: str) -> str:
+        """Return what `error`, which `ssh` wrote when it could not connect, means for the user."""
+        # ssh advises changing the file with the host keys. Whoever does that trusts anything that answers, or can no
+        # longer log in at all.
+        if _WRONG_HOST_KEYS in error:
+            return f'What answers at {self.address} does not have the recorded host keys of {self.host_name}'
+
+        return error.strip()
 
     def command(self, *arguments: str, control_path: Path | None = None) -> list[str]:
         """Return the command that runs `ssh` with this project's options, followed by `arguments`.

@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Final
+from typing import Final, final
 
 import copy
+import logging
 import subprocess
 
 import pytest
@@ -31,6 +32,9 @@ _FACTS: Final[frozendict[str, str]] = frozendict(
         'supply_milliamperes': '5000',
     }
 )
+
+
+_HOST_KEY: Final[str] = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFB9lb3W+FyecjxSl0y7KpUOEQLLWdxvMFaK84nGTdOm'
 
 
 class _DriveErasedError(Exception):
@@ -84,6 +88,112 @@ def test_a_plain_ssh_knows_every_address(
 
         for line in (f'hostname {address}', f'hostkeyalias {name}', 'user alice', 'stricthostkeychecking true'):
             assert line in result.stdout.splitlines(), typed
+
+
+@final
+class _Restart:
+    """A Raspberry Pi that is installed without a problem, and answers as a test wants while it restarts."""
+
+    def __init__(self, settings: Settings, host: HostSettings) -> None:
+        self._settings: Final[Settings] = settings
+        self._host: Final[HostSettings] = host
+        # Why each login fails, in turn, or None for one that works. The last one stays.
+        self.installer: list[str | None] = [None, None, 'Connection refused']
+        self.system: list[str | None] = ['Operation timed out', None]
+        self.logins: Final[list[str]] = []
+        self.before_login: Callable[[], None] = lambda: None
+
+    def install(self) -> None:
+        install(
+            self._settings,
+            self._host,
+            user_password='',
+            confirm=lambda _target: None,
+            before_restart=lambda _target: None,
+        )
+
+    def log_in(self, user: str) -> str | None:
+        self.before_login()
+        self.logins.append(user)
+        problems: Final[list[str | None]] = self.installer if user == 'root' else self.system
+
+        return problems.pop(0) if len(problems) > 1 else problems[0]
+
+
+@pytest.fixture(name='restart')
+def fixture_restart(
+    settings: Settings,
+    host: HostSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> _Restart:
+    restart: Final[_Restart] = _Restart(settings, host)
+
+    def run(_connection: Connection, _script: str, variables: Mapping[str, str] | None = None) -> str:
+        if variables is not None and 'user_password' in variables:
+            return f'{_HOST_KEY}\n'
+
+        return ''.join(f'{name}={value}\n' for name, value in _FACTS.items())
+
+    def find_problem(connection: Connection) -> str | None:
+        return restart.log_in(connection.user)
+
+    monkeypatch.setattr(installer, 'host_state_directory', lambda _name: tmp_path)
+    monkeypatch.setattr(installer, 'installer_known_hosts', lambda _host: tmp_path / 'installer_known_hosts')
+    monkeypatch.setattr(installer, 'SSH_CONFIGURATION_FILE', tmp_path / 'ssh_config')
+    monkeypatch.setattr(installer, '_RETRY_SECONDS', 0.0)
+    monkeypatch.setattr(Connection, 'run', run)
+    monkeypatch.setattr(Connection, 'find_problem', find_problem)
+    (tmp_path / 'installer_known_hosts').touch()
+    caplog.set_level(logging.INFO, logger='rpi')
+
+    return restart
+
+
+def test_the_new_system_is_not_asked_while_the_installer_runs(
+    restart: _Restart, caplog: pytest.LogCaptureFixture
+) -> None:
+    restart.install()
+
+    # Once before the installation.
+    assert restart.logins == ['root', 'root', 'root', 'alice', 'alice']
+    assert 'The installer on Raspberry Pi 5 (rpi5) stopped after' in caplog.text
+
+
+def test_an_installer_that_does_not_stop_is_reported(
+    restart: _Restart, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(installer, '_STOP_TIMEOUT_SECONDS', -1.0)
+    restart.installer = [None]
+    restart.install()
+
+    assert 'still runs after' in caplog.text
+    # The new system is waited for anyway.
+    assert restart.logins[-1] == 'alice'
+
+
+def test_waiting_ends_if_the_host_keys_are_deleted(restart: _Restart, tmp_path: Path) -> None:
+    def delete() -> None:
+        if restart.logins[-1:] == ['alice']:
+            (tmp_path / 'known_hosts').unlink()
+
+    restart.system = ['Operation timed out']
+    restart.before_login = delete
+
+    with pytest.raises(InstallationError, match=r'known_hosts with the host keys of Raspberry Pi 5 \(rpi5\) does not'):
+        restart.install()
+
+    assert restart.logins.count('alice') == 2
+
+
+def test_an_image_has_to_be_prepared_first(restart: _Restart, tmp_path: Path) -> None:
+    (tmp_path / 'installer_known_hosts').unlink()
+
+    with pytest.raises(InstallationError, match='start with: uv run rpi prepare rpi5 <volume>'):
+        restart.install()
+
+    assert not restart.logins
 
 
 def test_the_user_sees_what_will_be_erased(start: Callable[..., Target], host: HostSettings) -> None:

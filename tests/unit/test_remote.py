@@ -112,6 +112,17 @@ def test_a_pi_that_does_not_answer_is_an_error(connection: Connection) -> None:
         connection.run('true')
 
 
+def test_wrong_host_keys_are_explained_without_the_advice_of_ssh(connection: Connection) -> None:
+    error = (
+        '@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n'
+        'Add correct host key in /state/rpi5/known_hosts to get rid of this message.\n'
+        'Host key verification failed.\n'
+    )
+
+    assert connection.explain(error) == 'What answers at 127.0.0.1 does not have the recorded host keys of rpi5'
+    assert connection.explain('Connection refused\n') == 'Connection refused'
+
+
 def test_variables_are_quoted_and_travel_with_the_script(
     connection: Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
