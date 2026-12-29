@@ -18,6 +18,7 @@ __all__ = [
     'render_interfaces',
     'render_wpa_supplicant',
     'render_wpa_supplicant_service',
+    'require_passphrase',
 ]
 
 # Alpine keeps the kernel's own names, because it does not install eudev's renaming rules.
@@ -50,12 +51,12 @@ def render_interfaces(host: HostSettings, *, with_wifi: bool) -> str:
     return '\n'.join(stanzas)
 
 
-def render_wpa_supplicant(wifi: WifiSettings, *, passphrase: str) -> str:
-    """Return a wpa_supplicant configuration that tries WPA3, then WPA3 or WPA2, then WPA2, or only WPA3.
+def require_passphrase(passphrase: str) -> None:
+    """Check that WPA2, WPA3, and wpa_supplicant can all use `passphrase`.
 
     Raises:
-        PassphraseError: The passphrase is not 8 to 63 printable ASCII characters, or has a combination of them that
-            cannot be written.
+        PassphraseError: It is not 8 to 63 printable ASCII characters, or has a combination of them that cannot be
+            written.
     """
     if _PASSPHRASE.fullmatch(passphrase) is None:
         message = 'the wireless passphrase must be 8 to 63 printable ASCII characters'
@@ -66,6 +67,14 @@ def render_wpa_supplicant(wifi: WifiSettings, *, passphrase: str) -> str:
         message = 'the wireless passphrase must not have both a " and a #, which wpa_supplicant cannot read'
         raise PassphraseError(message)
 
+
+def render_wpa_supplicant(wifi: WifiSettings, *, passphrase: str) -> str:
+    """Return a wpa_supplicant configuration that tries WPA3, then WPA3 or WPA2, then WPA2, or only WPA3.
+
+    Raises:
+        PassphraseError: The passphrase cannot be used.
+    """
+    require_passphrase(passphrase)
     header: Final[str] = (
         # The service has no right to give its socket to a group that it is not in itself.
         'ctrl_interface=DIR=/run/wpa_supplicant GROUP=wpa_supplicant\n'
