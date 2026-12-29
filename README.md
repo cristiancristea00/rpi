@@ -4,7 +4,7 @@ Installs the latest [Alpine Linux](https://alpinelinux.org) on Raspberry Pi 4
 and 5 from a Mac and configures it over SSH: a small, hardened, headless Docker
 server, reachable only from the home network and Tailscale.
 
-> **Status:** tested in a virtual machine, not yet on a real Raspberry Pi.
+> **Status:** tested on a Raspberry Pi 5, not yet on a Raspberry Pi 4.
 
 ## Setup
 
@@ -13,19 +13,14 @@ You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/), and GnuPG
 
 1. Clone this repository, copy `hosts.example.toml` to `hosts.toml`, and fill it
    in.
-2. Let your devices reach the Raspberry Pis through Tailscale, but not the other
-   way round: replace the default rule in the
-   [access controls](https://console.tailscale.com/admin/acls/file) by these.
-
-   ```json
-   "tagOwners": {"tag:server": ["autogroup:admin"]},
-   "grants": [{"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]}],
-   ```
-
+2. Let your devices reach the Raspberry Pis and your routers through Tailscale,
+   but not the other way round: replace the
+   [access controls](https://console.tailscale.com/admin/acls/file) by those
+   [below](#tailscale).
 3. Create a single-use
-   [auth key](https://console.tailscale.com/admin/settings/keys) with the tag
-   `tag:server` for each Raspberry Pi, and store all secrets in the macOS
-   Keychain: `uv run rpi secrets`.
+   [auth key](https://console.tailscale.com/admin/settings/keys) for each
+   Raspberry Pi, with the tag of its name, such as `tag:rpi5`, and store all
+   secrets in the macOS Keychain: `uv run rpi secrets`.
 4. Download and verify Alpine: `uv run rpi image`.
 
 Then, for each Raspberry Pi, here `rpi5`:
@@ -45,6 +40,9 @@ Then, for each Raspberry Pi, here `rpi5`:
    user or host name needs a new installation. Leave the power on meanwhile,
    because the first run may also write the bootloader. If that is interrupted,
    the bootloader image "SD Card Boot" of Raspberry Pi Imager repairs it.
+9. Give it the `tailscale_address` from `hosts.toml` in the
+   [admin console](https://console.tailscale.com/admin/machines), under "Edit
+   machine IPv4", and check everything: `uv run rpi check rpi5`.
 
 Back up `hosts.toml` and `state/`. Without the host keys in `state/`, nothing
 can connect to the Raspberry Pis any more.
@@ -86,19 +84,88 @@ can be set in `hosts.toml`. `health` shows how fast they run.
 
 If a Raspberry Pi does not start any more, connect its drive to the Mac. The
 boot partition holds `cmdline.txt` and `config.txt`. To start over, remove it in
-the [Tailscale console](https://console.tailscale.com/admin/machines), create a
-new key, run `uv run rpi secrets --replace`, and repeat the setup from step 5.
-If one is stolen, remove it there too, and change the Wi-Fi passphrase.
+the [admin console](https://console.tailscale.com/admin/machines) first, which
+frees its address, create a new key, run `uv run rpi secrets --replace`, and
+repeat the setup from step 5. If one is stolen, remove it there too, and change
+the Wi-Fi passphrase.
 
 ## SSH from the Mac
 
-`uv run rpi apply` writes `state/ssh_config`, which has the addresses, the host
-keys, and post-quantum algorithms, because macOS prefers classical ones. For
-`ssh rpi5` and Rex, add this at the top of `~/.ssh/config`:
+`uv run rpi install` and `apply` write `state/ssh_config`. It has every address
+in `hosts.toml`, the host keys, and post-quantum algorithms, because macOS
+prefers classical ones. For Rex, `ssh rpi5`, and `ssh alice@192.168.1.50`, add
+this at the top of `~/.ssh/config`:
 
 ```text
 Include ~/path/to/rpi/state/ssh_config
 ```
+
+## Tailscale
+
+Your own devices reach each other, the routers, and, for SSH and ping, the
+Raspberry Pis. No rule starts at a router or a Raspberry Pi, so these reach
+nothing. A tag without owners can be given out only by an admin, in the console
+or with an auth key. Leave out the routers if you have none in Tailscale.
+
+```jsonc
+{
+    "tagOwners": {
+        "tag:router-home": [],
+        "tag:router-travel": [],
+        "tag:rpi5": [],
+        "tag:rpi4": [],
+    },
+    "hosts": {
+        "laptop": "100.64.0.1",
+        "phone": "100.64.0.2",
+        "home-network": "192.168.1.0/24",
+    },
+    "ipsets": {"ipset:my-devices": ["host:laptop", "host:phone"]},
+    "grants": [
+        {
+            "src": ["ipset:my-devices"],
+            "dst": ["ipset:my-devices", "tag:router-home", "tag:router-travel"],
+            "ip": ["*"],
+        },
+        // The home network and the internet, only through the routers.
+        {
+            "src": ["ipset:my-devices"],
+            "dst": ["home-network"],
+            "via": ["tag:router-home"],
+            "ip": ["*"],
+        },
+        {
+            "src": ["ipset:my-devices"],
+            "dst": ["autogroup:internet"],
+            "via": ["tag:router-home", "tag:router-travel"],
+            "ip": ["*"],
+        },
+        // Add the ports in container_ports that you want to reach from outside.
+        {
+            "src": ["ipset:my-devices"],
+            "dst": ["tag:rpi5", "tag:rpi4"],
+            "ip": ["tcp:22", "icmp:*"],
+        },
+    ],
+    "autoApprovers": {
+        "routes": {"192.168.1.0/24": ["tag:router-home"]},
+        "exitNode": ["tag:router-home", "tag:router-travel"],
+    },
+    // Tailscale refuses a policy that fails one of these.
+    "tests": [
+        {"src": "laptop", "accept": ["tag:rpi5:22", "tag:rpi4:22"], "deny": ["tag:rpi5:80"]},
+        {"src": "phone", "accept": ["tag:rpi5:22", "tag:rpi4:22"]},
+        {"src": "tag:rpi5", "deny": ["laptop:22", "tag:rpi4:22", "tag:router-home:22"]},
+        {"src": "tag:rpi4", "deny": ["laptop:22", "tag:rpi5:22", "tag:router-home:22"]},
+        {"src": "tag:router-home", "deny": ["laptop:22", "tag:rpi5:22"]},
+        {"src": "tag:router-travel", "deny": ["laptop:22", "tag:rpi5:22"]},
+    ],
+}
+```
+
+The rules hold for these IPv4 addresses only. A program that is given the full
+Tailscale name of a Raspberry Pi may try its IPv6 address first and wait, so use
+`ssh rpi5` or the address.
 
 ## Development
 

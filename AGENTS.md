@@ -52,7 +52,8 @@ uv run pytest tests/hardware --board rpi5 -v -s
 * Log lines, in log files and scripts too, have the form
   `[time] [LEVEL] [name] message`: `log.py` in Python, `files/log.sh` in shell.
 * Write British English, state why instead of what, and write "Raspberry Pi" in
-  full.
+  full: "Raspberry Pi 5" for that model, and `rpi5` as an identifier. Messages
+  about one machine use `HostSettings.label`, which names its model.
 * Keep Markdown files as short as possible.
 
 ## Commits
