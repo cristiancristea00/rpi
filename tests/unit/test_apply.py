@@ -4,6 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
+import copy
 import itertools
 import json
 import logging
@@ -15,7 +16,7 @@ from rpi import apply as apply_module, cli
 from rpi.apply import ApplyError, apply
 from rpi.installer import user_connection
 from rpi.remote import Connection, RemoteError
-from rpi.settings import HostSettings, Settings
+from rpi.settings import HostSettings, KernelNights, Settings
 
 
 @pytest.fixture(name='commands')
@@ -51,6 +52,33 @@ def test_pyinfra_configures_only_the_hosts_that_are_switched_on(
 
     assert cli.main(['apply', '--dry-run']) == 0
     assert [value for option, value in itertools.pairwise(commands[0]) if option == '--limit'] == names
+
+
+@pytest.mark.parametrize(
+    ('rpi5', 'rpi4', 'is_reported'),
+    [
+        (None, None, False),
+        (None, 'even', False),
+        ('even', 'odd', False),
+        ('even', 'even', True),
+        ('every', None, True),
+        ('odd', 'every', True),
+    ],
+)
+@pytest.mark.usefixtures('commands')
+def test_kernels_in_the_same_night_are_reported(
+    settings: Settings, caplog: pytest.LogCaptureFixture, rpi5: str | None, rpi4: str | None, *, is_reported: bool
+) -> None:
+    hosts: Final[tuple[HostSettings, ...]] = tuple(
+        copy.replace(host, kernel_nights=None if nights is None else KernelNights(nights))
+        for host, nights in zip(settings.hosts, (rpi5, rpi4), strict=True)
+    )
+    # Also if only one of them is configured.
+    apply(copy.replace(settings, hosts=hosts), hosts[:1], dry_run=True)
+
+    assert (
+        'Raspberry Pi 5 (rpi5) and Raspberry Pi 4 (rpi4) may upgrade their kernels in the same night' in caplog.text
+    ) is is_reported
 
 
 def test_one_failure_does_not_keep_the_others_from_being_recorded(

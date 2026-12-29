@@ -146,7 +146,6 @@ port = {port}
 board = "virtual"
 disk = "{disk}"
 container_ports = [{OPEN_PORT}]
-kernel_nights = "even"
 """)
 
     return Environment(

@@ -8,8 +8,8 @@
 
 set -u
 
-: "${board:?}" "${boot_order:?}" "${has_boot_order:?}" "${has_fan:?}" "${kernel_options:?}"
-: "${tailscale_tag:?}" "${uses_wifi:?}"
+: "${board:?}" "${boot_order:?}" "${has_boot_order:?}" "${has_fan:?}" "${kernel_nights:?}"
+: "${kernel_options:?}" "${tailscale_tag:?}" "${uses_wifi:?}"
 # Empty if hosts.toml does not name one.
 : "${tailscale_address?}" "${wifi_address?}"
 
@@ -121,6 +121,20 @@ last_update_worked() {
     grep -q ': ok' "$file" && [ -z "$(find "$file" -mmin +2880)" ]
 }
 
+# The nights depend on which other Raspberry Pis are switched on in hosts.toml,
+# so they can be wrong although nothing changed for this one.
+has_kernel_nights() {
+    local configured
+
+    configured=$(sed -n 's/^kernel_nights=//p' /etc/rpi/updates.conf)
+    echo "${configured:-none}"
+
+    if [ "$configured" != "$kernel_nights" ]; then
+        echo '("uv run rpi apply" on the Mac puts it right)'
+        return 1
+    fi
+}
+
 containers_come_back() {
     ! docker ps --quiet |
         xargs -r docker inspect --format '{{.HostConfig.RestartPolicy.Name}}' |
@@ -188,6 +202,13 @@ check 'The firewall is active' firewall_is_active
 check 'Docker has no warnings' docker_has_no_warnings
 check 'The time comes from an authenticated server' time_is_authenticated
 check 'The last update worked' last_update_worked
+
+case $kernel_nights in
+    every) nights='every night' ;;
+    *) nights="on nights with an $kernel_nights date" ;;
+esac
+
+check "The kernel is upgraded $nights" has_kernel_nights
 check 'Tailscale is connected' tailscale_is_connected
 check "Tailscale knows it as $tailscale_tag" tailscale_has_tag
 

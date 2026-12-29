@@ -11,7 +11,7 @@ from pyinfra.operations import files, server
 
 from rpi.deploy.common import install_file, install_text
 from rpi.quoting import shell
-from rpi.settings import HostSettings
+from rpi.settings import KernelNights
 
 
 __all__ = ['configure_updates']
@@ -23,13 +23,13 @@ _LAST_UPDATE: Final[str] = '/var/lib/rpi/last-update'
 
 
 @deploy('Updates')
-def configure_updates(settings: HostSettings) -> None:
-    """Update packages and containers every night, and the kernel every other night."""
+def configure_updates(kernel_nights: KernelNights) -> None:
+    """Update packages and containers every night, and the kernel on `kernel_nights`."""
     for script in ('compose-update', 'nightly-update', 'system-update'):
         install_file(f'/usr/local/sbin/{script}', mode='755')
 
     install_file('/etc/periodic/daily/trim-logs', mode='755')
-    install_text('/etc/rpi/updates.conf', f'kernel_nights={settings.kernel_nights}\n')
+    install_text('/etc/rpi/updates.conf', f'kernel_nights={kernel_nights}\n')
     files.line(
         name='Schedule the updates',
         path='/etc/crontabs/root',

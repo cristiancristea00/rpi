@@ -63,6 +63,18 @@ def test_only_tailscale_is_missing(configured: Installation) -> None:
     assert problems == ['Tailscale is connected', 'Tailscale knows it as tag:vm']
 
 
+def test_the_wrong_nights_for_kernels_are_noticed(configured: Installation) -> None:
+    # As after another host was switched off, which leaves this one alone.
+    configured.root_shell("sed -i 's/every/odd/' /etc/rpi/updates.conf")
+
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        configured.rpi('check')
+
+    assert 'Not true: The kernel is upgraded every night: odd ("uv run rpi apply" on the Mac' in error.value.stdout
+    configured.rpi('apply')
+    assert configured.shell('cat /etc/rpi/updates.conf') == 'kernel_nights=every\n'
+
+
 def test_the_memory_is_measured(configured: Installation) -> None:
     assert re.search(r'^Available\s+\d+ of \d+ MB\n(.*\n)+.*dockerd$', configured.rpi('measure'), re.MULTILINE)
 

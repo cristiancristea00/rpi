@@ -6,6 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 from importlib import resources
 from typing import Final, NotRequired, ReadOnly, TypedDict, cast, final
 
+import itertools
 import json
 import logging
 import subprocess
@@ -17,7 +18,7 @@ from rpi.installer import record_host_keys, user_connection, write_ssh_configura
 from rpi.paths import SSH_CONFIGURATION_FILE
 from rpi.quoting import shell
 from rpi.remote import Connection, RemoteError
-from rpi.settings import HostSettings, Settings
+from rpi.settings import HostSettings, KernelNights, Settings
 
 
 __all__ = ['BOOTLOADER_NOTE', 'RESTART_MARKER', 'ApplyError', 'apply']
@@ -53,6 +54,7 @@ def apply(settings: Settings, hosts: Sequence[HostSettings], *, dry_run: bool = 
     Raises:
         ApplyError: Something failed on at least one host. The log says what.
     """
+    _report_shared_nights(settings.enabled_hosts)
     limit: Final[list[str]] = [*('--limit', host.name) for host in hosts]
     _LOGGER.info('%s %s', 'Looking for differences on' if dry_run else 'Configuring', _list_labels(hosts))
 
@@ -86,6 +88,19 @@ def apply(settings: Settings, hosts: Sequence[HostSettings], *, dry_run: bool = 
 
 def _list_labels(hosts: Collection[HostSettings]) -> str:
     return ', '.join(host.label for host in hosts)
+
+
+def _report_shared_nights(hosts: Sequence[HostSettings]) -> None:
+    # Only what hosts.toml says counts, because three hosts for which it says nothing have to share.
+    for first, second in itertools.combinations(hosts, 2):
+        nights = {first.kernel_nights, second.kernel_nights}
+
+        if KernelNights.Every in nights or (len(nights) == 1 and None not in nights):
+            _LOGGER.warning(
+                '%s and %s may upgrade their kernels in the same night; leave out kernel_nights in hosts.toml to let '
+                'them take turns',
+                *(first.label, second.label),
+            )
 
 
 def _finish(connection: Connection, host: HostSettings) -> None:

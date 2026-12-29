@@ -20,6 +20,29 @@ def test_a_restarted_service_does_not_end_the_updates(configured: Installation) 
     assert 'Another update is running' not in log
 
 
+def test_the_kernel_waits_for_its_night(configured: Installation) -> None:
+    log = configured.root_shell("""
+        for nights in every even odd evne; do
+            echo "kernel_nights=$nights" > /etc/rpi/updates.conf
+            echo "Nights: $nights $(date +%-d)"
+            system-update 2>&1 || echo 'It failed'
+        done
+
+        echo 'kernel_nights=every' > /etc/rpi/updates.conf
+    """)
+    runs = re.findall(r'^Nights: (\w+) (\d+)\n(.*?)(?=^Nights: |\Z)', log, re.DOTALL | re.MULTILINE)
+
+    assert [nights for nights, _day, _lines in runs] == ['every', 'even', 'odd', 'evne']
+
+    for nights, day, lines in runs:
+        is_upgraded = nights == 'every' or nights == ('odd' if int(day) % 2 else 'even')
+
+        assert ('The kernel may be upgraded tonight' in lines) is is_upgraded, log
+        assert bool(re.search(r'Upgrading all packages but these: .*linux-virt', lines)) is not is_upgraded, log
+        # A value that nobody wrote on purpose holds the kernel back, and does not go unnoticed.
+        assert ('It failed' in lines) is ('unknown nights for the kernel: evne' in lines) is (nights == 'evne'), log
+
+
 def test_the_server_of_rex_cannot_hold_back_the_updates(configured: Installation) -> None:
     configured.root_shell("""
         echo '127.0.0.1 pkgs.superlogical.com' >> /etc/hosts

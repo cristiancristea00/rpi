@@ -6,6 +6,7 @@ Every mistake is reported by the full name of its key, because a wrong value wou
 Pi that is already half configured.
 """
 
+from collections import Counter
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -75,8 +76,9 @@ class Board(enum.StrEnum):
 
 @final
 class KernelNights(enum.StrEnum):
-    """The nights on which a host may upgrade its kernel, by the parity of the day of the month."""
+    """The nights on which a host may upgrade its kernel: every one, or those with an even or an odd date."""
 
+    Every = 'every'
     Even = 'even'
     Odd = 'odd'
 
@@ -179,7 +181,8 @@ class HostSettings:
     board: Final[Board]
     disk: Final[str]
     container_ports: Final[tuple[int, ...]]
-    kernel_nights: Final[KernelNights]
+    # What hosts.toml says. `Settings.kernel_nights_of` decides where it says nothing.
+    kernel_nights: Final[KernelNights | None]
     clock_battery: Final[bool]
     wifi: Final[bool]
     fan: Final[Fan | None]
@@ -228,6 +231,30 @@ class Settings:
         is_unique: Final[bool] = sum(other.board is host.board for other in self.hosts) == 1
 
         return host.board.model if is_unique else host.label
+
+    def kernel_nights_of(self, host: HostSettings) -> KernelNights:
+        """Return the nights on which `host`, which must be switched on, may upgrade its kernel.
+
+        A bad kernel must not reach every host in one night. So those for which hosts.toml says nothing take turns, and
+        only a host that is alone does not wait for its security updates.
+        """
+        if host.kernel_nights is not None:
+            return host.kernel_nights
+
+        if len(self.enabled_hosts) == 1:
+            return KernelNights.Every
+
+        counts: Final[Counter[KernelNights | None]] = Counter(other.kernel_nights for other in self.enabled_hosts)
+        chosen: Final[dict[str, KernelNights]] = {}
+
+        for other in self.enabled_hosts:
+            if other.kernel_nights is None:
+                # The first of the two if both have as many hosts.
+                nights = min((KernelNights.Even, KernelNights.Odd), key=lambda parity: counts[parity])
+                counts[nights] += 1
+                chosen[other.name] = nights
+
+        return chosen[host.name]
 
     def host(self, name: str) -> HostSettings:
         """Return the host called `name`, to do something with it.
@@ -356,6 +383,14 @@ class _Table:
             known: Final[str] = ', '.join(repr(choice.value) for choice in choices)
             message: Final[str] = f'{self.name_of(key)} must be one of {known}, not {value!r}'
             raise SettingsError(message) from None
+
+    def take_optional_choice[Choice: enum.StrEnum](self, key: str, choices: type[Choice]) -> Choice | None:
+        """Remove and return the string `key` as a member of `choices`, or None if it is absent.
+
+        Raises:
+            SettingsError: The value is not one of the choices.
+        """
+        return self.take_choice(key, choices) if key in self._remaining else None
 
     def take_table(self, key: str) -> _Table:
         """Remove and return the table `key`.
@@ -556,7 +591,7 @@ def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings
         board=board,
         disk=table.take_text('disk', form=_DISK, expected='a whole disk, such as "/dev/nvme0n1"'),
         container_ports=ports,
-        kernel_nights=table.take_choice('kernel_nights', KernelNights),
+        kernel_nights=table.take_optional_choice('kernel_nights', KernelNights),
         clock_battery=table.take('clock_battery', bool, default=False),
         wifi=table.take('wifi', bool, default=False),
         fan=None if fan_table is None else _parse_fan(fan_table, board=board),

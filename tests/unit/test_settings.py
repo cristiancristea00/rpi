@@ -13,6 +13,7 @@ from rpi.settings import (
     ConnectorFan,
     Fan,
     FanStep,
+    HostSettings,
     KernelNights,
     PoeFan,
     PwmFan,
@@ -59,7 +60,7 @@ def test_the_example_file_is_valid(settings: Settings) -> None:
 
 
 def test_optional_settings_have_defaults() -> None:
-    settings = parse_settings(_VALID)
+    settings = parse_settings(_VALID.replace('kernel_nights = "odd"\n', ''))
     host = settings.host('rpi4')
 
     assert settings.site.wifi is None
@@ -68,6 +69,7 @@ def test_optional_settings_have_defaults() -> None:
     assert (host.port, host.container_ports, host.wifi, host.clock_battery) == (22, (), False, False)
     assert host.fan is None
     assert host.enabled
+    assert host.kernel_nights is None
 
 
 def test_paths_expand_the_home_directory() -> None:
@@ -108,6 +110,7 @@ def test_paths_expand_the_home_directory() -> None:
         ('"odd"', '"odd"\ncontainer_ports = [80, 70000]', 'hosts.rpi4.container_ports must be port numbers, not 70000'),
         ('"odd"', '"odd"\ncontainer_ports = ["80"]', 'hosts.rpi4.container_ports must hold only whole numbers'),
         ('"odd"', '"odd"\nkernel_night = "even"', 'these settings are unknown: hosts.rpi4.kernel_night'),
+        ('"odd"', '"never"', "hosts.rpi4.kernel_nights must be one of 'every', 'even', 'odd', not 'never'"),
         ('[hosts.rpi4]', '[hosts.Rpi_4]', "'Rpi_4' is not a host name"),
         ('[site]', '[site', 'not valid TOML'),
     ],
@@ -135,6 +138,40 @@ def test_a_host_can_be_switched_off() -> None:
 
     with pytest.raises(SettingsError, match=r'^Raspberry Pi 4 \(rpi4\) is switched off; set enabled = true for it'):
         settings.host('rpi4')
+
+
+@pytest.mark.parametrize(
+    ('given', 'chosen'),
+    [
+        # The nights in hosts.toml of each host that is switched on, and those that follow.
+        ([None], ['every']),
+        (['even'], ['even']),
+        (['odd'], ['odd']),
+        (['every'], ['every']),
+        ([None, None], ['even', 'odd']),
+        (['even', None], ['even', 'odd']),
+        (['odd', None], ['odd', 'even']),
+        ([None, 'even'], ['odd', 'even']),
+        ([None, 'odd'], ['even', 'odd']),
+        (['every', None], ['every', 'even']),
+        ([None, 'every'], ['even', 'every']),
+        (['even', 'even'], ['even', 'even']),
+        ([None, None, None], ['even', 'odd', 'even']),
+        ([None, 'even', None], ['odd', 'even', 'even']),
+    ],
+)
+def test_hosts_take_turns_with_new_kernels(
+    settings: Settings, host: HostSettings, given: list[str | None], chosen: list[str]
+) -> None:
+    hosts: Final[tuple[HostSettings, ...]] = tuple(
+        copy.replace(host, name=f'rpi{index}', kernel_nights=None if nights is None else KernelNights(nights))
+        for index, nights in enumerate(given)
+    )
+    # One that is switched off does not count.
+    off: Final[HostSettings] = copy.replace(host, name='off', enabled=False, kernel_nights=KernelNights.Odd)
+    all_of_them: Final[Settings] = copy.replace(settings, hosts=(off, *hosts))
+
+    assert [all_of_them.kernel_nights_of(host) for host in hosts] == chosen
 
 
 def test_a_missing_file_says_what_to_copy(tmp_path: Path) -> None:

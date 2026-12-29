@@ -34,14 +34,23 @@ services='/usr/sbin/sshd:sshd
 /usr/sbin/crond:crond'
 
 is_kernel_night() {
-    local day
-
-    day=$(date +%-d)
+    local remainder
 
     case ${kernel_nights:?} in
-        even) [ $((day % 2)) -eq 0 ] ;;
-        odd) [ $((day % 2)) -eq 1 ] ;;
+        every) return ;;
+        even) remainder=0 ;;
+        odd) remainder=1 ;;
+        *)
+            log ERROR "The file /etc/rpi/updates.conf has unknown nights for the kernel: $kernel_nights"
+            failed=1
+            return 1
+            ;;
     esac
+
+    if [ $(($(date +%-d) % 2)) -ne "$remainder" ]; then
+        log INFO "The kernel is upgraded only on nights with an $kernel_nights date"
+        return 1
+    fi
 }
 
 # Whether a running program or a library it uses has been replaced on the drive.
@@ -131,8 +140,6 @@ log INFO "There are $(apk info 2> /dev/null | wc -l) packages, and $(free_space 
 if is_kernel_night; then
     log INFO 'The kernel may be upgraded tonight'
     if boot_is_ready; then held=; else failed=1; fi
-else
-    log INFO "The kernel is upgraded only on nights with an $kernel_nights date"
 fi
 
 if [ -z "$held" ]; then
