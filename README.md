@@ -20,7 +20,11 @@ You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/), and GnuPG
 3. Create a single-use
    [auth key](https://console.tailscale.com/admin/settings/keys) for each
    Raspberry Pi, with the tag of its name, such as `tag:rpi5`, and store all
-   secrets in the macOS Keychain: `uv run rpi secrets`.
+   secrets in the macOS Keychain: `uv run rpi secrets`. It asks for the Wi-Fi
+   passphrase, and for a password and a key for each Raspberry Pi. Run it again
+   to replace one: Enter keeps what is stored, and `uv run rpi secrets rpi5`
+   asks only for those of `rpi5`. A new password is set on an installed
+   Raspberry Pi as well.
 4. Download and verify Alpine: `uv run rpi image`.
 
 Then, for each Raspberry Pi, here `rpi5`:
@@ -85,9 +89,9 @@ can be set in `hosts.toml`. `health` shows how fast they run.
 If a Raspberry Pi does not start any more, connect its drive to the Mac. The
 boot partition holds `cmdline.txt` and `config.txt`. To start over, remove it in
 the [admin console](https://console.tailscale.com/admin/machines) first, which
-frees its address, create a new key, run `uv run rpi secrets --replace`, and
-repeat the setup from step 5. If one is stolen, remove it there too, and change
-the Wi-Fi passphrase.
+frees its address, create a new key, store it with `uv run rpi secrets rpi5`,
+and repeat the setup from step 5. If one is stolen, remove it there too, and
+change the Wi-Fi passphrase.
 
 ## SSH from the Mac
 

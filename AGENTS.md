@@ -54,6 +54,8 @@ uv run pytest tests/hardware --board rpi5 -v -s
 * Write British English, state why instead of what, and write "Raspberry Pi" in
   full: "Raspberry Pi 5" for that model, and `rpi5` as an identifier. Messages
   about one machine use `HostSettings.label`, which names its model.
+* Start every message, prompt, and error with a capital letter. Put a word in
+  front of a name that has none: "The service sshd", "The file /etc/motd".
 * Keep Markdown files as short as possible.
 
 ## Commits
