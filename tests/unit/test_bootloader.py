@@ -7,7 +7,15 @@ import dataclasses
 
 import pytest
 
-from rpi.bootloader import Bootloader, Verdict, judge_drive
+from rpi.bootloader import (
+    Bootloader,
+    Change,
+    Verdict,
+    has_wanted_order,
+    judge_drive,
+    plan_change,
+    set_wanted_order,
+)
 from rpi.settings import Board
 
 
@@ -118,3 +126,83 @@ def test_the_recommended_image_does_not_put_the_sd_card_last(board: Board, disk:
 
     assert judgement.verdict is Verdict.Impossible
     assert 'SD Card Boot' in judgement.explanation
+
+
+@pytest.mark.parametrize(
+    ('board', 'configuration', 'expected'),
+    [
+        (Board.Pi5, 'BOOT_ORDER=0xf641', True),
+        # What a Raspberry Pi 5 comes with.
+        (Board.Pi5, 'BOOT_ORDER=0xf461', False),
+        (Board.Pi5, 'BOOT_ORDER=0xf41', False),
+        # The network comes after the drives here, and before them in the next one.
+        (Board.Pi5, 'BOOT_ORDER=0xf2641', True),
+        (Board.Pi5, 'BOOT_ORDER=0xf6412', False),
+        # Nothing says what a Raspberry Pi 5 does without the setting.
+        (Board.Pi5, 'PCIE_PROBE=1', False),
+        (Board.Pi5, '[gpio4=0]\nBOOT_ORDER=0xf641', False),
+        (Board.Pi5, 'BOOT_ORDER=0xf641\n[gpio4=0]\nBOOT_ORDER=0xf6', True),
+        # The last one counts.
+        (Board.Pi5, 'BOOT_ORDER=0xf641\n[gpio4=0]\n[all]\nBOOT_ORDER=0xf461', False),
+        (Board.Pi4, 'BOOT_UART=0', True),
+        (Board.Pi4, 'BOOT_ORDER=0xf41', True),
+        (Board.Pi4, 'BOOT_ORDER=0xf14', False),
+        # What a Compute Module 4 comes with.
+        (Board.Pi4, 'BOOT_ORDER=0xf25641', True),
+        (Board.Pi4, 'BOOT_ORDER=0xf412', False),
+    ],
+)
+def test_the_wanted_order_is_recognised(board: Board, configuration: str, expected: bool) -> None:
+    assert has_wanted_order(configuration, board) is expected
+
+
+@pytest.mark.parametrize(
+    ('board', 'old', 'new'),
+    [
+        (Board.Pi5, 'BOOT_ORDER=0xf461\n', 'BOOT_ORDER=0xf641\n'),
+        (Board.Pi5, 'BOOT_ORDER=0xf2461', 'BOOT_ORDER=0xf2641\n'),
+        (Board.Pi5, 'BOOT_ORDER=0xf2612\n', 'BOOT_ORDER=0xf2641\n'),
+        # No more than eight digits, whatever was there.
+        (Board.Pi5, 'BOOT_ORDER=0x75327532\n', 'BOOT_ORDER=0xf7532641\n'),
+        (Board.Pi4, 'BOOT_ORDER=0xf412\n', 'BOOT_ORDER=0xf241\n'),
+        (
+            Board.Pi5,
+            '[all]\nBOOT_UART=1\nBOOT_ORDER=0xf461\nPCIE_PROBE=1\n',
+            'BOOT_ORDER=0xf641\n[all]\nBOOT_UART=1\nPCIE_PROBE=1\n',
+        ),
+        (Board.Pi5, '# Mine\n\nPCIE_PROBE=1\n', 'BOOT_ORDER=0xf641\n# Mine\n\nPCIE_PROBE=1\n'),
+        (
+            Board.Pi5,
+            'BOOT_ORDER=0xf1\n[gpio4=0]\nBOOT_ORDER=0xf6\n[all]\nBOOT_ORDER=0xf461\n',
+            'BOOT_ORDER=0xf641\n[gpio4=0]\nBOOT_ORDER=0xf6\n[all]\n',
+        ),
+    ],
+)
+def test_only_the_order_changes(board: Board, old: str, new: str) -> None:
+    assert set_wanted_order(old, board) == new
+    assert has_wanted_order(new, board)
+    assert set_wanted_order(new, board) == new
+
+
+@pytest.mark.parametrize(
+    ('configuration', 'waits_for_restart', 'has_leftovers', 'expected'),
+    [
+        ('BOOT_ORDER=0xf461', False, False, Change.Write),
+        # The tools of an earlier run that failed do not count as an attempt.
+        ('BOOT_ORDER=0xf461', False, True, Change.Write),
+        # The chip was written, but the running bootloader is still the old one.
+        ('BOOT_ORDER=0xf461', True, True, Change.Nothing),
+        ('BOOT_ORDER=0xf641', False, True, Change.CleanUp),
+        ('BOOT_ORDER=0xf641', False, False, Change.Nothing),
+        # Without the old settings, the new ones would lack all but the order.
+        ('', False, False, Change.Impossible),
+        # This was noted already.
+        ('', True, True, Change.Nothing),
+    ],
+)
+def test_the_bootloader_is_written_only_if_needed(
+    configuration: str, waits_for_restart: bool, has_leftovers: bool, expected: Change
+) -> None:
+    change = plan_change(configuration, Board.Pi5, waits_for_restart=waits_for_restart, has_leftovers=has_leftovers)
+
+    assert change is expected

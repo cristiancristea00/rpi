@@ -7,6 +7,7 @@ from typing import Final
 from pyinfra import config, host
 
 from rpi.deploy.tasks.boot import configure_boot
+from rpi.deploy.tasks.bootloader import configure_bootloader
 from rpi.deploy.tasks.docker import configure_docker
 from rpi.deploy.tasks.firewall import configure_firewall
 from rpi.deploy.tasks.kernel import configure_kernel
@@ -50,3 +51,5 @@ configure_rex(_SETTINGS.user)
 configure_updates(_HOST)
 configure_shell(_SETTINGS.user, _SETTINGS.dotfiles)
 join_tailscale(_HOST)
+# Last, because a failure ends the run, and the Raspberry Pi works without this change.
+configure_bootloader(_HOST)

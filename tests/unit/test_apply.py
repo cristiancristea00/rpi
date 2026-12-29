@@ -8,6 +8,7 @@ import pytest
 
 from rpi import apply as apply_module
 from rpi.apply import ApplyError, apply
+from rpi.installer import user_connection
 from rpi.remote import Connection, RemoteError
 from rpi.settings import Settings
 
@@ -56,3 +57,19 @@ def test_one_failure_does_not_keep_the_others_from_being_recorded(
 
     assert (tmp_path / 'pi4/known_hosts').read_text() == 'pi4 ssh-ed25519 AAAA\n'
     assert 'Host pi5' in (tmp_path / 'ssh_config').read_text()
+
+
+@pytest.mark.parametrize(
+    ('note', 'is_reported'), [('newer\n', True), ('unreadable\n', True), ('written\n', False), ('', False)]
+)
+def test_a_boot_order_that_stays_is_reported(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    note: str,
+    is_reported: bool,
+) -> None:
+    monkeypatch.setattr(Connection, 'run', lambda _connection, _script: note)
+    apply_module._report_bootloader(user_connection(settings, settings.host('pi5')))
+
+    assert ('pi5 keeps its boot order' in caplog.text) is is_reported

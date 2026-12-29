@@ -8,7 +8,7 @@
 
 set -u
 
-: "${board:?}" "${kernel_options:?}" "${uses_wifi:?}"
+: "${board:?}" "${has_boot_order:?}" "${kernel_options:?}" "${uses_wifi:?}"
 
 failures=0
 
@@ -95,6 +95,13 @@ containers_come_back ||
     log WARNING 'A container without a restart policy stays off after an update of Docker'
 
 if [ "$board" != virtual ]; then
+    case $board in
+        pi4) drives='SD and USB' ;;
+        *) drives='SD, USB, and NVMe' ;;
+    esac
+
+    check "The bootloader tries $drives in this order" \
+        test "$has_boot_order" = yes
     check 'Containers can be limited in memory' \
         grep -qw memory /sys/fs/cgroup/cgroup.controllers
     check 'AppArmor is active' grep -q apparmor /sys/kernel/security/lsm

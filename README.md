@@ -42,7 +42,9 @@ Then, for each Raspberry Pi, here `pi5`:
    asking.
 8. Configure: `uv run rpi apply pi5`, and restart the Raspberry Pi. Repeat this
    after every change to `hosts.toml`; it changes only what is different. A new
-   user or host name needs a new installation.
+   user or host name needs a new installation. Leave the power on meanwhile,
+   because the first run may also write the bootloader. If that is interrupted,
+   the bootloader image "SD Card Boot" of Raspberry Pi Imager repairs it.
 
 Back up `hosts.toml` and `state/`. Without the host keys in `state/`, nothing
 can connect to the Raspberry Pis any more.
@@ -70,6 +72,11 @@ out.
 | Raspberry Pi | `logs <name>`                 | Follow a log                          |
 | Raspberry Pi | `health`, `mem`, `ports`      | Hardware, memory, and reachable ports |
 | Raspberry Pi | `update-now`                  | Update without waiting for the night  |
+
+A Raspberry Pi starts from an SD card if there is one, then from USB, and then
+from NVMe; `rpi check` tells whether it does. If you installed from another
+drive, take that one out, because it would start instead, also when the nightly
+update restarts the Raspberry Pi.
 
 `abbr --list` shows the short forms, such as `dcupd` for
 `sudo docker compose up --detach`.

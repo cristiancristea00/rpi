@@ -170,8 +170,8 @@ def _run_install(options: argparse.Namespace) -> None:
             raise RpiError(message)
 
     def before_restart(target: Target) -> None:
-        # The firmware prefers an SD card, so the Raspberry Pi would start the installer again. The virtual machine
-        # prefers its installed drive.
+        # The bootloader prefers an SD card, and a USB drive to NVMe, so the Raspberry Pi would start the installer
+        # again. The virtual machine prefers its installed drive.
         if target.is_medium or host.board is Board.Virtual:
             return
 

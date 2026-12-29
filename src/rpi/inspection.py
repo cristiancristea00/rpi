@@ -7,10 +7,11 @@ from typing import Final, final
 import logging
 
 from rpi.boot import kernel_options
+from rpi.bootloader import has_wanted_order
 from rpi.errors import RpiError
 from rpi.installer import user_connection
 from rpi.remote import Connection, RemoteError, load_script, log_variables
-from rpi.settings import HostSettings, Settings
+from rpi.settings import Board, HostSettings, Settings
 
 
 __all__ = ['CheckError', 'check', 'measure']
@@ -32,12 +33,23 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
     connection: Final[Connection] = user_connection(settings, host)
     _LOGGER.info('%s is connected with %s', host.name, connection.key_exchange())
 
+    # A virtual machine has no such bootloader.
+    has_boot_order: Final[bool] = host.board is Board.Virtual or has_wanted_order(
+        connection.run_as_root(
+            f'{load_script("bootloader.sh")}bootloader_configuration\n',
+            log_variables('check'),
+            sudo_password=sudo_password,
+        ),
+        host.board,
+    )
+
     try:
         connection.run_as_root(
             load_script('check.sh'),
             {
                 **log_variables('check'),
                 'board': host.board,
+                'has_boot_order': 'yes' if has_boot_order else 'no',
                 'kernel_options': ' '.join(kernel_options(host.board)),
                 'uses_wifi': 'yes' if host.wifi else 'no',
             },

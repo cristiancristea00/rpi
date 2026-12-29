@@ -23,6 +23,7 @@ __all__ = [
     'FILES',
     'install_file',
     'install_text',
+    'read',
     'request_restart',
     'run_after_change',
     'run_service',
@@ -76,6 +77,11 @@ def install_text(path: str, text: str, *, owner: str = 'root', mode: str = '644'
     return files.put(name=f'Write {path}', src=StringIO(text), dest=path, user=owner, group=owner, mode=mode)
 
 
+def read(command: str) -> str:
+    """Return the output of `command`, which must not change anything on the Raspberry Pi."""
+    return host.get_fact(Command, command) or ''
+
+
 def run_after_change(name: str, command: Template, *paths: str) -> None:
     """Run `command` if the content of `paths` changed since it last succeeded, in this run or an earlier one.
 
@@ -113,8 +119,10 @@ def _run_service(service: str, runlevel: str, paths: Sequence[str]) -> Generator
     link: Final[str] = f'/etc/runlevels/{runlevel}/{service}'
     # pyinfra's own operation takes a crashed service for a stopped one, and OpenRC does not start it again. It also
     # does nothing at all to a service of another runlevel than the one it is given.
-    enabled, status = _read(
-        t'if [ -L {link} ]; then echo yes; else echo no; fi; rc-service {service} status > /dev/null 2>&1; echo $?'
+    enabled, status = read(
+        shell(
+            t'if [ -L {link} ]; then echo yes; else echo no; fi; rc-service {service} status > /dev/null 2>&1; echo $?'
+        )
     ).split()
     stamp: Final[_Stamp] = _read_stamp(service, paths)
 
@@ -145,15 +153,11 @@ def _read_stamp(name: str, paths: Sequence[str]) -> _Stamp:
     # Of their content and of the time at which they were written. Without the time, a run that takes back a change made
     # by hand would find the checksum of its own files, although the service has read the others. The time is only
     # compared, so it does not matter whether the clock is right. The message about a missing file counts as well.
-    checksum, *recorded = _read(
-        t'{{ sha256sum {paths}; {times}}} 2>&1 | sha256sum | cut -d " " -f 1; cat {file} 2> /dev/null || true'
+    checksum, *recorded = read(
+        shell(t'{{ sha256sum {paths}; {times}}} 2>&1 | sha256sum | cut -d " " -f 1; cat {file} 2> /dev/null || true')
     ).split()
 
     return _Stamp(
         is_current=recorded == [checksum],
         command=shell(t'install -d -m 700 {_APPLIED} && echo {checksum} > {file}'),
     )
-
-
-def _read(command: Template) -> str:
-    return host.get_fact(Command, shell(command)) or ''

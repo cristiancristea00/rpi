@@ -1,6 +1,6 @@
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Judges whether the bootloader of a Raspberry Pi can start from a drive.
+"""Judges whether the bootloader of a Raspberry Pi can start from a drive, and decides on the order of the drives.
 
 The bootloader is in a chip on the board and has settings of its own. Linux sees drives that it cannot start from, so an
 installation could end with a Raspberry Pi that stays silent.
@@ -17,7 +17,17 @@ import re
 from rpi.settings import Board
 
 
-__all__ = ['Bootloader', 'Judgement', 'Verdict', 'judge_drive']
+__all__ = [
+    'Attempt',
+    'Bootloader',
+    'Change',
+    'Judgement',
+    'Verdict',
+    'has_wanted_order',
+    'judge_drive',
+    'plan_change',
+    'set_wanted_order',
+]
 
 # Whatever follows these digits in BOOT_ORDER is never tried: stop, and start again from the right.
 _LAST: Final[re.Pattern[str]] = re.compile(r'[ef]', re.IGNORECASE)
@@ -49,6 +59,39 @@ class _Drive(enum.StrEnum):
     SdCard = '1'
     Usb = '4'
     Nvme = '6'
+
+
+# What a person connects by hand comes before what is built in, so that a card or a stick can always take over.
+_WANTED_ORDERS: Final[frozendict[Board, str]] = frozendict(
+    {
+        Board.Pi4: f'{_Drive.SdCard}{_Drive.Usb}',
+        Board.Pi5: f'{_Drive.SdCard}{_Drive.Usb}{_Drive.Nvme}',
+    }
+)
+# BOOT_ORDER has room for eight digits, and the last one starts the search again.
+_MOST_MODES: Final[int] = 7
+
+
+@final
+class Change(enum.Enum):
+    """What has to happen to the bootloader of a running Raspberry Pi."""
+
+    Nothing = enum.auto()
+    # Remove what an earlier change has left on the drive.
+    CleanUp = enum.auto()
+    Write = enum.auto()
+    # Its settings are not known, and writing would lose them.
+    Impossible = enum.auto()
+
+
+@final
+class Attempt(enum.StrEnum):
+    """How an attempt to write the bootloader went. The Raspberry Pi keeps it in a file until it restarts."""
+
+    Written = 'written'
+    # The bootloader is newer than the one that Alpine has.
+    Newer = 'newer'
+    Unreadable = 'unreadable'
 
 
 @final
@@ -137,6 +180,56 @@ def judge_drive(
         key=lambda problem: problem.verdict.value,
         default=fine,
     )
+
+
+def has_wanted_order(configuration: str, board: Board) -> bool:
+    """Return whether the bootloader of `board` tries SD, USB, and NVMe in this order, before anything else.
+
+    Args:
+        configuration: The settings of the bootloader, one on each line.
+        board: The board, which must be a real one.
+    """
+    return (_boot_order(configuration, board) or '').startswith(_WANTED_ORDERS[board])
+
+
+def set_wanted_order(configuration: str, board: Board) -> str:
+    """Return `configuration` with the order that `has_wanted_order` asks for, and otherwise unchanged.
+
+    Other ways to start, such as the network, come after the drives. An order that depends on a condition stays.
+    """
+    wanted: Final[str] = _WANTED_ORDERS[board]
+    # A dictionary keeps each of them once, and in their order.
+    others: Final[str] = ''.join(
+        dict.fromkeys(mode for mode in _boot_order(configuration, board) or '' if mode not in wanted)
+    )
+    order: Final[str] = f'BOOT_ORDER=0xf{(wanted + others)[:_MOST_MODES][::-1]}'
+    lines: Final[list[str]] = configuration.splitlines()
+    kept: Final[list[str]] = [
+        line
+        for line, setting in zip(lines, _read_settings(lines), strict=True)
+        if setting is None or setting['name'] != 'BOOT_ORDER'
+    ]
+
+    # At the start, it holds always, and an order for a special case still comes after it.
+    return ''.join(f'{line}\n' for line in (order, *kept))
+
+
+def plan_change(configuration: str, board: Board, *, waits_for_restart: bool, has_leftovers: bool) -> Change:
+    """Return what to do so that the bootloader of `board` gets the wanted order.
+
+    Args:
+        configuration: The settings with which the bootloader was started, or an empty text if they cannot be read.
+        board: The board, which must be a real one.
+        waits_for_restart: Whether an earlier run has done what it can do before the next restart.
+        has_leftovers: Whether an earlier run has left something on the drive that is of no use after the restart.
+    """
+    if configuration and has_wanted_order(configuration, board):
+        return Change.CleanUp if has_leftovers else Change.Nothing
+
+    if waits_for_restart:
+        return Change.Nothing
+
+    return Change.Write if configuration else Change.Impossible
 
 
 def _judge_supply(bootloader: Bootloader) -> Judgement | None:

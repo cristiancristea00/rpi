@@ -10,6 +10,7 @@ import logging
 import subprocess
 import sys
 
+from rpi.bootloader import Attempt
 from rpi.errors import RpiError
 from rpi.installer import record_host_keys, user_connection
 from rpi.paths import SSH_CONFIGURATION_FILE
@@ -18,11 +19,13 @@ from rpi.remote import Connection, RemoteError, render_ssh_configuration
 from rpi.settings import HostSettings, Settings
 
 
-__all__ = ['RESTART_MARKER', 'ApplyError', 'apply']
+__all__ = ['BOOTLOADER_NOTE', 'RESTART_MARKER', 'ApplyError', 'apply']
 
 _LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 # Exists from a change that needs a restart until that restart, because /run is in memory.
 RESTART_MARKER: Final[str] = '/run/rpi-restart-required'
+# Holds an `Attempt` from an attempt to write the bootloader until the restart.
+BOOTLOADER_NOTE: Final[str] = '/run/rpi-bootloader'
 
 
 @final
@@ -73,10 +76,30 @@ def _finish(connection: Connection, host: HostSettings) -> None:
     try:
         # The run may have created a key of a stronger type.
         record_host_keys(host, connection.run('cat /etc/ssh/ssh_host_*_key.pub\n'))
+        _report_bootloader(connection)
         _report_restart(connection)
     except RemoteError:
         # pyinfra has failed for this one too, and has said why.
         _LOGGER.warning('The host keys of %s were not updated', host.name)
+
+
+def _report_bootloader(connection: Connection) -> None:
+    # Not an error of the run, because the Raspberry Pi works with the order it has.
+    match connection.run(shell(t'cat {BOOTLOADER_NOTE} 2> /dev/null || true\n')).strip():
+        case Attempt.Newer:
+            _LOGGER.warning(
+                '%s keeps its boot order until Alpine has a newer bootloader, because its own is newer; '
+                '"sudo rpi-eeprom-config --edit" in Raspberry Pi OS can change it sooner',
+                connection.host_name,
+            )
+        case Attempt.Unreadable:
+            _LOGGER.warning(
+                '%s keeps its boot order, because the settings of its bootloader cannot be read; if that is still so '
+                'after a restart, install a new one with the image "SD Card Boot" of Raspberry Pi Imager',
+                connection.host_name,
+            )
+        case _:
+            pass
 
 
 def _report_restart(connection: Connection) -> None:
