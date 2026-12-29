@@ -53,11 +53,12 @@ _DEPLOY: Final[str] = """\
 from pyinfra import host
 from pyinfra.api import deploy, operation
 from pyinfra.context import ctx_state
+from pyinfra.facts.server import Command
 from pyinfra.operations import files, server
 
 from rpi.deploy import progress
 
-progress._SLOW_SECONDS = 0.5
+progress._SLOW_SECONDS = {slow_seconds}
 progress.ProgressLog.register(ctx_state.get())
 
 
@@ -66,6 +67,12 @@ def explode():
     if host.name == 'one':
         raise RuntimeError('an unexpected error')
 
+    yield 'echo survived'
+
+
+@operation()
+def ask():
+    host.get_fact(Command, 'echo no answer >&2; exit 1')
     yield 'echo survived'
 
 
@@ -94,13 +101,20 @@ class _Run(NamedTuple):
         )
 
 
-def _run(directory: Path, *operations: str, hosts: tuple[str, ...] = ('one',), option: str = '--yes') -> _Run:
+def _run(
+    directory: Path,
+    *operations: str,
+    hosts: tuple[str, ...] = ('one',),
+    option: str = '--yes',
+    # More than any operation here takes, also on a slow computer.
+    slow_seconds: float = 60.0,
+) -> _Run:
     ssh: Final[Path] = directory / 'ssh'
     ssh.write_text(''.join(f'{line}\n' for line in _SSH))
     ssh.chmod(0o755)
     (directory / 'inventory.py').write_text(_INVENTORY.format(names=hosts))
     (directory / 'deploy.py').write_text(
-        _DEPLOY.format(operations='\n'.join(f'    {operation}' for operation in operations))
+        _DEPLOY.format(operations='\n'.join(f'    {operation}' for operation in operations), slow_seconds=slow_seconds)
     )
     result: Final[subprocess.CompletedProcess[str]] = subprocess.run(
         [sys.executable, '-m', 'rpi.deploy', '--json', option, 'inventory.py', 'deploy.py'],
@@ -140,8 +154,6 @@ def test_every_operation_has_one_line(tmp_path: Path) -> None:
         '[INFO]     hello',
         '[INFO] [3/3] Changed    Greetings: Say goodbye',
         '[INFO] 1 unchanged, 2 changed, 0 failed',
-        '[INFO] Changed: Greetings: Say hello',
-        '[INFO] Changed: Greetings: Say goodbye',
     )
 
 
@@ -191,10 +203,8 @@ def test_an_exception_hides_no_result(tmp_path: Path) -> None:
         '[ERROR] Failed: Greetings: Explode',
     )
     # It finished the same operation, but pyinfra did not come to report that.
-    assert run.of('another')[-2:] == (
-        '[ERROR] 1 unchanged, 1 changed, 0 failed, 1 not run',
-        '[INFO] Changed: Greetings: Explode',
-    )
+    assert '[INFO] [2/3] Changed    Greetings: Explode' in run.of('another')
+    assert run.of('another')[-1] == '[ERROR] 1 unchanged, 1 changed, 0 failed, 1 not run'
 
 
 def test_a_host_without_a_password_does_not_stop_the_others(tmp_path: Path) -> None:
@@ -206,19 +216,47 @@ def test_a_host_without_a_password_does_not_stop_the_others(tmp_path: Path) -> N
 
 
 def test_a_slow_operation_says_what_it_is(tmp_path: Path) -> None:
-    run: Final[_Run] = _run(tmp_path, "server.shell(name='Take a nap', commands=['sleep 1'])")
+    run: Final[_Run] = _run(tmp_path, "server.shell(name='Take a nap', commands=['sleep 1'])", slow_seconds=0.5)
 
     assert '[INFO] [2/2] Running    Greetings: Take a nap' in run.of('one')
     assert not any('Running    Greetings: Keep' in line for line in run.lines)
 
 
-def test_a_repeated_attempt_is_shown(tmp_path: Path) -> None:
+def test_a_repeated_attempt_is_a_warning(tmp_path: Path) -> None:
     run: Final[_Run] = _run(
         tmp_path,
-        "server.shell(name='Try twice', commands=['mkdir twice && exit 1 || true'], _retries=1, _retry_delay=0)",
+        "server.shell(name='Try twice', commands=['mkdir twice || exit 0; echo busy >&2; exit 1'], _retries=1, "
+        '_retry_delay=0)',
     )
 
-    assert any('Retrying Greetings | Try twice (attempt 1/1)' in line for line in run.of('one')), run.lines
+    assert run.exit_code == 0
+    assert run.of('one')[2:] == (
+        '[WARNING] busy',
+        '[INFO] Retrying Greetings | Try twice (attempt 1/1) after 0s...',
+        '[INFO] [2/2] Changed    Greetings: Try twice',
+        # What the attempt that worked has written.
+        '[INFO]     mkdir: twice: File exists',
+        '[INFO] 1 unchanged, 1 changed, 0 failed',
+    )
+
+
+def test_only_the_last_failed_attempt_is_an_error(tmp_path: Path) -> None:
+    run: Final[_Run] = _run(
+        tmp_path,
+        "server.shell(name='Try twice', commands=['echo busy >&2; exit 1'], _retries=1, _retry_delay=0)",
+    )
+
+    assert run.exit_code == 1
+    assert [line for line in run.of('one') if line.endswith('busy')] == ['[WARNING] busy', '[ERROR] busy']
+
+
+def test_what_is_not_repeated_stays_an_error(tmp_path: Path) -> None:
+    # A question to the machine that fails ends the run for it, although the operation could be repeated.
+    run: Final[_Run] = _run(tmp_path, "ask(name='Ask', _retries=2, _retry_delay=0)")
+
+    assert run.exit_code == 1
+    assert '[ERROR] no answer' in run.of('one')
+    assert not any(line.startswith('[WARNING]') for line in run.of('one')), run.lines
 
 
 def test_a_dry_run_does_not_judge_a_host_that_it_did_not_see(tmp_path: Path) -> None:

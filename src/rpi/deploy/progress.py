@@ -70,9 +70,11 @@ class _HostProgress:
     total: Final[int]
     position: int = 0
     unchanged: int = 0
-    changed: Final[list[str]] = field(default_factory=list)
+    changed: int = 0
     failed: Final[list[str]] = field(default_factory=list)
     running: Final[dict[str, _Running]] = field(default_factory=dict)
+    # What pyinfra wrote about a failed attempt, until it is known whether it repeats the operation.
+    problems: Final[list[str]] = field(default_factory=list)
     # In seconds, by the hash of the operation, from its end until its result is known.
     durations: Final[dict[str, float]] = field(default_factory=dict)
 
@@ -131,6 +133,32 @@ class ProgressLog(BaseStateCallback):
             running: Final[_Running] = progress.running[op_hash]
             running.reminder.kill()
             progress.durations[op_hash] = time.monotonic() - running.began
+            self._write_problems(host, progress, level=logging.ERROR)
+
+    @override
+    def operation_host_retry(self, state: State, host: Host, op_hash: str, retry_num: int, max_retries: int) -> None:
+        progress: Final[_HostProgress | None] = self._hosts.get(host.name)
+
+        if progress is not None and op_hash in progress.running:
+            self._write_problems(host, progress, level=logging.WARNING)
+
+    def keep_problem(self, host: Host, text: str) -> bool:
+        """Keep `text` until the end of the attempt, and return False if no operation runs on `host`."""
+        progress: Final[_HostProgress | None] = self._hosts.get(host.name)
+
+        if progress is None or not progress.running:
+            return False
+
+        progress.problems.append(text)
+
+        return True
+
+    @staticmethod
+    def _write_problems(host: Host, progress: _HostProgress, *, level: int) -> None:
+        for problem in progress.problems:
+            _LOGGER.log(level, '%s: %s', _label(host), problem)
+
+        progress.problems.clear()
 
     @override
     def operation_host_error(
@@ -144,6 +172,7 @@ class ProgressLog(BaseStateCallback):
 
         running: Final[_Running] = progress.running.pop(op_hash)
         running.reminder.kill()
+        self._write_problems(host, progress, level=logging.ERROR)
         name: Final[str] = _operation_name(state, op_hash)
         progress.failed.append(name)
         _LOGGER.error(
@@ -168,16 +197,13 @@ class ProgressLog(BaseStateCallback):
         for name, progress in self._hosts.items():
             host = state.inventory.get_host(name)
             self._finish_interrupted(state, host, progress=progress)
-            done = progress.unchanged + len(progress.changed) + len(progress.failed)
+            done = progress.unchanged + progress.changed + len(progress.failed)
             missing = f', {progress.total - done} not run' if done < progress.total else ''
             _LOGGER.log(
                 logging.ERROR if progress.failed or missing else logging.INFO,
                 '%s: %d unchanged, %d changed, %d failed%s, in %.0f s',
-                *(_label(host), progress.unchanged, len(progress.changed), len(progress.failed), missing, seconds),
+                *(_label(host), progress.unchanged, progress.changed, len(progress.failed), missing, seconds),
             )
-
-            for operation in progress.changed:
-                _LOGGER.info('%s: Changed: %s', _label(host), operation)
 
             for operation in progress.failed:
                 _LOGGER.error('%s: Failed: %s', _label(host), operation)
@@ -199,7 +225,7 @@ class ProgressLog(BaseStateCallback):
         has_changed: Final[bool] = result.did_change()
 
         if has_changed:
-            progress.changed.append(name)
+            progress.changed += 1
         else:
             progress.unchanged += 1
 
@@ -285,17 +311,25 @@ def _readable_lines(lines: Sequence[str]) -> Iterator[str]:
 def _forward(level: int, text: str) -> None:
     # pyinfra puts the name of the host in front of a line, without a mark that tells it from the text.
     first, _, rest = text.partition(' ')
-    label: Final[str | None] = _labels().get(first)
-    message: Final[str] = text if label is None else rest.strip()
+    host: Final[Host | None] = _hosts().get(first)
+    message: Final[str] = text if host is None else rest.strip()
 
     replacement: Final[str | None] = None if message.startswith(_REPLACED) else _STAGES.get(message, message)
 
-    if replacement:
-        _LOGGER.log(level, '%s%s', '' if label is None else f'{label}: ', replacement)
+    if not replacement:
+        return
+
+    # pyinfra reports a failed attempt as an error, before it says whether it will repeat it.
+    if level == logging.ERROR and host is not None:
+        for log in _progress_logs(ctx_state.get()):
+            if log.keep_problem(host, replacement):
+                return
+
+    _LOGGER.log(level, '%s%s', '' if host is None else f'{_label(host)}: ', replacement)
 
 
-def _labels() -> Mapping[str, str]:
+def _hosts() -> Mapping[str, Host]:
     if not ctx_state.isset() or not ctx_state.get().initialised:
         return {}
 
-    return {host.name: _label(host) for host in ctx_state.get().inventory}
+    return {host.name: host for host in ctx_state.get().inventory}
