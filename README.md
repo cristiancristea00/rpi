@@ -12,7 +12,8 @@ You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/), and GnuPG
 (`brew install uv gnupg`).
 
 1. Clone this repository, copy `hosts.example.toml` to `hosts.toml`, and fill it
-   in.
+   in. If you have [only one](#one-raspberry-pi-or-both) Raspberry Pi, switch
+   the other one off there.
 2. Let your devices reach the Raspberry Pis and your routers through Tailscale,
    but not the other way round: replace the
    [access controls](https://console.tailscale.com/admin/acls/file) by those
@@ -21,10 +22,10 @@ You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/), and GnuPG
    [auth key](https://console.tailscale.com/admin/settings/keys) for each
    Raspberry Pi, with the tag of its name, such as `tag:rpi5`, and store all
    secrets in the macOS Keychain: `uv run rpi secrets`. It asks for the Wi-Fi
-   passphrase, and for a password and a key for each Raspberry Pi. Run it again
-   to replace one: Enter keeps what is stored, and `uv run rpi secrets rpi5`
-   asks only for those of `rpi5`. A new password is set on an installed
-   Raspberry Pi as well.
+   passphrase if one of them uses Wi-Fi, and for a password and a key for each
+   Raspberry Pi. Run it again to replace one: Enter keeps what is stored, and
+   `uv run rpi secrets rpi5` asks only for those of `rpi5`. A new password is
+   set on an installed Raspberry Pi as well.
 4. Download and verify Alpine: `uv run rpi image`.
 
 Then, for each Raspberry Pi, here `rpi5`:
@@ -50,6 +51,26 @@ Then, for each Raspberry Pi, here `rpi5`:
 
 Back up `hosts.toml` and `state/`. Without the host keys in `state/`, nothing
 can connect to the Raspberry Pis any more.
+
+### One Raspberry Pi or both
+
+The steps are the same. `hosts.toml` says which ones there are:
+
+| Setup                 | `[hosts.rpi5]`    | `[hosts.rpi4]`    | New kernels |
+| --------------------- | ----------------- | ----------------- | ----------- |
+| Only a Raspberry Pi 5 | `enabled = true`  | `enabled = false` | Every night |
+| Only a Raspberry Pi 4 | `enabled = false` | `enabled = true`  | Every night |
+| Both                  | `enabled = true`  | `enabled = true`  | In turns    |
+
+A command without a name, such as `uv run rpi check`, is for all that are
+switched on, and no command touches one that is off. Switch one off only if it
+is not running. One that still runs keeps its nights, and the other one takes
+them too.
+
+To add a second one, switch it on in `hosts.toml`, install it as above, and then
+run `uv run rpi apply` without a name, so that the first one changes its nights.
+Do the last step also after you have switched one off. `uv run rpi check` tells
+whether it is still to do.
 
 ## Use
 
@@ -109,7 +130,9 @@ Include ~/path/to/rpi/state/ssh_config
 Your own devices reach each other, the routers, and, for SSH and ping, the
 Raspberry Pis. No rule starts at a router or a Raspberry Pi, so these reach
 nothing. A tag without owners can be given out only by an admin, in the console
-or with an auth key. Leave out the routers if you have none in Tailscale.
+or with an auth key. Leave out the routers if you have none in Tailscale. Both
+Raspberry Pis can stay if you have only one, because a tag that no machine has
+matches nothing.
 
 ```jsonc
 {

@@ -1,5 +1,6 @@
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -55,8 +56,19 @@ def test_the_example_file_is_valid(settings: Settings) -> None:
     assert [host.name for host in settings.hosts] == ['rpi5', 'rpi4']
     assert settings.host('rpi5').board is Board.Rpi5
     assert settings.host('rpi5').boots_from_nvme
-    assert settings.host('rpi4').kernel_nights is KernelNights.Odd
     assert not settings.host('rpi4').boots_from_nvme
+
+
+def test_the_example_file_fits_every_setup(switch_on: Callable[..., Settings]) -> None:
+    both: Final[Settings] = switch_on('rpi5', 'rpi4')
+
+    assert both.kernel_nights_of(both.host('rpi5')) is KernelNights.Even
+    assert both.kernel_nights_of(both.host('rpi4')) is KernelNights.Odd
+
+    for name in ('rpi5', 'rpi4'):
+        alone = switch_on(name)
+
+        assert alone.kernel_nights_of(alone.host(name)) is KernelNights.Every
 
 
 def test_optional_settings_have_defaults() -> None:

@@ -39,8 +39,13 @@ wpa3_only = false
 # path = "~/personal/dotfiles"
 # commit = "0000000000000000000000000000000000000000"
 
-# One table per Raspberry Pi. Its name becomes the host name.
+# One table per Raspberry Pi. Its name becomes the host name. If you have only
+# one, remove the other table, or switch it off.
 [hosts.rpi5]
+# With false, this Raspberry Pi is left out, and its settings stay here. Only
+# switch one off that is not running.
+enabled = true
+
 # How the Mac reaches it. Reserve the address in your router, so that it stays the
 # same. Once Tailscale runs, its name there, such as "rpi5", works from everywhere.
 address = "192.168.1.50"
@@ -55,9 +60,10 @@ disk = "/dev/nvme0n1"
 # The published container ports that the home network and Tailscale may reach.
 container_ports = [80, 443]
 
-# Kernels are upgraded on nights with an even or an odd date. Give the Raspberry
-# Pis different ones, so that a bad kernel cannot reach both in one night.
-kernel_nights = "even"
+# The nights for new kernels: "every", or those with an "even" or an "odd" date.
+# Without it, one Raspberry Pi alone gets them every night, and two take turns, so
+# that a bad kernel cannot reach both in one night.
+# kernel_nights = "even"
 
 # Whether this Raspberry Pi joins the network in site.wifi, and the address that
 # you have reserved for it there. "rpi check" compares it, and "ssh" knows it.
@@ -86,11 +92,12 @@ clock_battery = false
 # ]
 
 [hosts.rpi4]
+enabled = true
 address = "192.168.1.40"
 board = "rpi4"
 disk = "/dev/sda"
 container_ports = []
-kernel_nights = "odd"
+# kernel_nights = "odd"
 wifi = false
 
 # A fan that is on or off, such as the official Case Fan of a Raspberry Pi 4. It
