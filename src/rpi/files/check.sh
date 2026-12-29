@@ -124,6 +124,28 @@ tailscale_has_address() {
     tailscale ip -4 | grep -qxF "$tailscale_address"
 }
 
+# Every program asks the resolver of this machine, and that one asks servers that
+# do not find the name with which Cloudflare tests its filter.
+malware_is_blocked() {
+    local answer
+
+    grep -v '^#' /etc/resolv.conf
+    answer=$(nslookup -type=a malware.testcategory.com 127.0.0.1 |
+        sed -n '/^Name/,$ s/^Address: //p')
+    echo "answers ${answer:-nothing}"
+    [ "$answer" = 0.0.0.0 ] &&
+        [ "$(cat /etc/resolv.conf)" = 'nameserver 127.0.0.1' ]
+}
+
+tailscale_name_is_known() {
+    local name
+
+    name=$(tailscale status --peers=false --json |
+        sed -n 's/^ *"DNSName": "\(.*\)\.",*/\1/p' | head -n 1)
+    echo "${name:-no name}"
+    getent hosts "$name" > /dev/null
+}
+
 # It says "ok" and is not from more than two days ago.
 last_update_worked() {
     local file=/var/lib/rpi/last-update
@@ -223,6 +245,7 @@ check 'The kernel has the wanted options' has_kernel_options
 check 'The firewall is active' firewall_is_active
 check 'Docker has no warnings' docker_has_no_warnings
 check 'The time comes from an authenticated server' time_is_authenticated
+check 'Names are looked up without malware' malware_is_blocked
 check 'The last update worked' last_update_worked
 
 case $kernel_nights in
@@ -242,6 +265,8 @@ else
     if [ -n "$tailscale_address" ]; then
         check "Tailscale has given it $tailscale_address" tailscale_has_address
     fi
+
+    check 'Its name in Tailscale is known' tailscale_name_is_known
 fi
 
 containers_come_back ||

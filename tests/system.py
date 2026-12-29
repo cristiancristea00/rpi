@@ -19,6 +19,7 @@ __all__ = ['SERVICES', 'Environment', 'System', 'require_no_change', 'run_rpi']
 # What a configured machine runs.
 SERVICES: Final[tuple[str, ...]] = (
     'chronyd',
+    'coredns',
     'crond',
     'docker',
     'host-firewall',

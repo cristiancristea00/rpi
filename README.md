@@ -103,6 +103,10 @@ from NVMe; `rpi check` tells whether it does. If you installed from another
 drive, take that one out, because it would start instead, also when the nightly
 update restarts the Raspberry Pi.
 
+Names are looked up by a resolver on each Raspberry Pi, for its containers too. It
+asks Cloudflare, then Quad9 if Cloudflare does not answer, and Google last, always
+encrypted. Cloudflare and Quad9 do not find names that are known for malware.
+
 Fans on the fan connector of a Raspberry Pi 5, on a GPIO pin, and on a PoE HAT
 can be set in `hosts.toml`. `health` shows how fast they run.
 
@@ -191,6 +195,10 @@ matches nothing.
     ],
 }
 ```
+
+The name servers under [DNS](https://console.tailscale.com/admin/dns) do not count
+for the Raspberry Pis, whose resolver asks Tailscale only for the names of your
+machines, such as `laptop.<your network>.ts.net`.
 
 The rules hold for these IPv4 addresses only. A program that is given the full
 Tailscale name of a Raspberry Pi may try its IPv6 address first and wait, so use

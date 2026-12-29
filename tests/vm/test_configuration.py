@@ -58,10 +58,11 @@ def test_only_tailscale_is_missing(configured: Installation) -> None:
 
     # The value that a check has judged may follow its name.
     problems = re.findall(
-        r'\[check\] Not true: (Tailscale is connected|Tailscale knows it as tag:vm|.+)', error.value.stdout
+        r'\[check\] Not true: (Tailscale is connected|Tailscale knows it as tag:vm|Its name in Tailscale is known|.+)',
+        error.value.stdout,
     )
 
-    assert problems == ['Tailscale is connected', 'Tailscale knows it as tag:vm']
+    assert problems == ['Tailscale is connected', 'Tailscale knows it as tag:vm', 'Its name in Tailscale is known']
 
 
 def test_a_machine_that_waits_for_approval_is_no_error(configured: Installation) -> None:

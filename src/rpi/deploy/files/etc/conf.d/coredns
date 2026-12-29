@@ -1,0 +1,8 @@
+COREDNS_CONFIG="/etc/coredns/Corefile"
+# The service names these in a way that OpenRC does not read here.
+output_log="/var/log/coredns/coredns.log"
+error_log="/var/log/coredns/coredns.log"
+respawn_delay=2
+respawn_max=0
+# These look names up when they start.
+rc_before="chronyd docker tailscale"

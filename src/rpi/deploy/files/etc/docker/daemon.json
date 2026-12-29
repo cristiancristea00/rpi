@@ -1,4 +1,7 @@
 {
+    "dns": [
+        "169.254.53.53"
+    ],
     "icc": false,
     "log-driver": "local",
     "log-opts": {

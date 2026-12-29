@@ -23,7 +23,7 @@ _REX_KEY: Final[str] = '/etc/apk/keys/hello@superlogical.com-33cd23a8.rsa.pub'
 # it does not replace others of Alpine's.
 _REX_REPOSITORY: Final[str] = '@rex https://pkgs.superlogical.com/rex/apk/stable\n'
 
-_SYSTEM: Final[tuple[str, ...]] = ('chrony-nts', 'iproute2-ss', 'nftables', 'tzdata', 'zram-init')
+_SYSTEM: Final[tuple[str, ...]] = ('chrony-nts', 'coredns', 'iproute2-ss', 'nftables', 'tzdata', 'zram-init')
 _DOCKER: Final[tuple[str, ...]] = ('apparmor', 'docker-cli', 'docker-cli-compose', 'docker-engine', 'iptables')
 _SERVICES: Final[tuple[str, ...]] = ('tailscale',)
 _SHELL: Final[tuple[str, ...]] = (

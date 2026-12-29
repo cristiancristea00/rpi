@@ -16,6 +16,7 @@ from rpi.deploy.tasks.kernel import configure_kernel
 from rpi.deploy.tasks.memory import configure_memory
 from rpi.deploy.tasks.network import configure_network
 from rpi.deploy.tasks.packages import configure_packages
+from rpi.deploy.tasks.resolver import configure_resolver
 from rpi.deploy.tasks.rex import configure_rex
 from rpi.deploy.tasks.shell import configure_shell
 from rpi.deploy.tasks.ssh import configure_ssh
@@ -46,6 +47,7 @@ configure_network(
     _SETTINGS.user,
     wifi_passphrase=read_secret(WIFI_PASSPHRASE) if _HOST.wifi else None,
 )
+configure_resolver()
 configure_ssh(_SETTINGS.user)
 configure_time(_HOST)
 configure_docker()

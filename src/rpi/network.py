@@ -8,11 +8,13 @@ from typing import Final, final
 import re
 
 from rpi.errors import RpiError
+from rpi.resolver import CONTAINER_RESOLVER
 from rpi.settings import HostSettings, WifiSettings
 
 
 __all__ = [
     'ETHERNET',
+    'INTERFACES_FILE',
     'WIRELESS',
     'PassphraseError',
     'render_interfaces',
@@ -20,6 +22,8 @@ __all__ = [
     'render_wpa_supplicant_service',
     'require_passphrase',
 ]
+
+INTERFACES_FILE: Final[str] = '/etc/network/interfaces'
 
 # Alpine keeps the kernel's own names, because it does not install eudev's renaming rules.
 ETHERNET: Final[str] = 'eth0'
@@ -43,7 +47,10 @@ class PassphraseError(RpiError):
 
 def render_interfaces(host: HostSettings, *, with_wifi: bool) -> str:
     """Return `/etc/network/interfaces` for `host`, which gets its addresses from the router."""
-    stanzas: Final[list[str]] = ['auto lo\niface lo inet loopback\n', _render_dhcp(host, ETHERNET, _ETHERNET_METRIC)]
+    stanzas: Final[list[str]] = [
+        f'auto lo\niface lo inet loopback\n    address {CONTAINER_RESOLVER}/32\n',
+        _render_dhcp(host, ETHERNET, _ETHERNET_METRIC),
+    ]
 
     if with_wifi:
         stanzas.append(_render_dhcp(host, WIRELESS, _WIRELESS_METRIC, before=(_WAIT_FOR_WIRELESS,)))

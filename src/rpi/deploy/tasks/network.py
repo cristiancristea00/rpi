@@ -1,6 +1,6 @@
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Interfaces, name servers, and Wi-Fi."""
+"""Interfaces and Wi-Fi."""
 
 from typing import Final
 
@@ -11,17 +11,19 @@ from pyinfra.facts.server import Command
 from pyinfra.operations import files, server
 
 from rpi.deploy.common import install_file, install_text, request_restart, run_after_change, run_service
-from rpi.network import WIRELESS, render_interfaces, render_wpa_supplicant, render_wpa_supplicant_service
+from rpi.network import (
+    INTERFACES_FILE,
+    WIRELESS,
+    render_interfaces,
+    render_wpa_supplicant,
+    render_wpa_supplicant_service,
+)
 from rpi.quoting import shell
 from rpi.settings import HostSettings, SiteSettings, UserSettings, WifiSettings
 
 
 __all__ = ['configure_network']
 
-# musl, Alpine's C library, asks at most three servers, and all of them at once.
-_NAME_SERVERS: Final[tuple[str, ...]] = ('1.1.1.1', '8.8.8.8', '2606:4700:4700::1111')
-
-_INTERFACES: Final[str] = '/etc/network/interfaces'
 # The service, its account, and the group that may ask it for the state of the connection.
 _WIFI_SERVICE: Final[str] = 'wpa_supplicant'
 _WIFI_SERVICE_CONFIGURATION: Final[str] = f'/etc/conf.d/{_WIFI_SERVICE}'
@@ -40,10 +42,9 @@ def configure_network(
         user: The user, who may see the state of the Wi-Fi.
         wifi_passphrase: The passphrase of `site.wifi`, or None if the Raspberry Pi does not use Wi-Fi.
     """
-    install_text(_INTERFACES, render_interfaces(settings, with_wifi=wifi_passphrase is not None))
-    request_restart('Use the new interfaces', _INTERFACES)
+    install_text(INTERFACES_FILE, render_interfaces(settings, with_wifi=wifi_passphrase is not None))
+    request_restart('Use the new interfaces', INTERFACES_FILE)
     install_file('/etc/udhcpc/udhcpc.conf')
-    install_text('/etc/resolv.conf', ''.join(f'nameserver {address}\n' for address in _NAME_SERVERS))
 
     if site.wifi is None or wifi_passphrase is None:
         _disable_wifi()

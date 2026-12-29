@@ -42,6 +42,10 @@ table inet host {
         # this, it falls back to slower relays.
         udp dport 41641 accept
 
+        # Containers look names up at the resolver of this machine.
+        iifname "docker0" ip daddr 169.254.53.53 meta l4proto { tcp, udp } th dport 53 accept
+        iifname "br-*" ip daddr 169.254.53.53 meta l4proto { tcp, udp } th dport 53 accept
+
         iifname $outside tcp dport 22 jump trusted_only
         iifname $outside tcp dport 22 accept
     }
