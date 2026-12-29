@@ -7,7 +7,7 @@ from typing import Final, NamedTuple, final
 from rpi.clock import TIME_SERVERS
 
 
-__all__ = ['CONTAINER_RESOLVER', 'HOST_RESOLVER', 'render_corefile']
+__all__ = ['CONTAINER_RESOLVER', 'HOST_RESOLVER', 'render_corefile', 'render_replacement']
 
 # Where CoreDNS answers the programs of the Raspberry Pi.
 HOST_RESOLVER: Final[str] = '127.0.0.1'
@@ -108,3 +108,8 @@ ts.net {{
     }}
 }}
 """
+
+
+def render_replacement() -> str:
+    """Return `/etc/resolv.conf` for the time in which CoreDNS does not work. These servers block malware too."""
+    return ''.join(f'nameserver {address}\n' for address in ('2606:4700:4700::1112', '1.1.1.2', '9.9.9.9'))

@@ -70,6 +70,8 @@ def test_every_question_is_encrypted(observed: Installation) -> None:
     observed.shell(f'getent hosts example-{time.time_ns()}.com || true; getent hosts alpinelinux.org')
     observed.root_shell(f'docker run --rm busybox nslookup example-{time.time_ns()}.com || true')
 
+    # Tailscale does not run here, so nobody may be asked for the names in it.
+    assert 'Name:' not in _look_up(observed, 'laptop.example.ts.net')
     assert _count(observed, 'clear') == 0
     assert _count(observed, 'encrypted') > 0
 
@@ -111,6 +113,21 @@ def test_the_next_provider_is_asked_only_if_the_first_does_not_answer(observed: 
         assert time.monotonic() - began < 60
         # A name that is not in the cache.
         _look_up(observed, f'example-{time.time_ns()}.com')
+
+
+def test_a_run_repairs_a_broken_resolver(configured: Installation) -> None:
+    # As after an upgrade to a version that does not know an option any more. The old index makes apk ask for names.
+    configured.root_shell("""
+        sed -i 's/policy sequential/policy unknown/' /etc/coredns/Corefile
+        rc-service coredns restart
+        rm -f /var/cache/apk/APKINDEX.*
+    """)
+    assert 'Name:' not in _look_up(configured, 'alpinelinux.org')
+
+    configured.rpi('apply')
+
+    assert configured.shell('cat /etc/resolv.conf') == 'nameserver 127.0.0.1\n'
+    assert 'Name:' in _look_up(configured, 'alpinelinux.org')
 
 
 def test_containers_use_the_resolver_and_have_ipv6(configured: Installation) -> None:

@@ -6,14 +6,18 @@ from tests.vm.conftest import Installation
 
 
 def test_a_restarted_service_does_not_end_the_updates(configured: Installation) -> None:
-    before = configured.root_shell('pidof dockerd')
-    # A running program whose file was replaced, as after an upgrade.
-    configured.root_shell('cp -p /usr/bin/dockerd /tmp/dockerd && mv /tmp/dockerd /usr/bin/dockerd')
+    before = {program: configured.root_shell(f'pidof {program}') for program in ('coredns', 'dockerd')}
+
+    # Running programs whose files were replaced, as after an upgrade.
+    for program in before:
+        configured.root_shell(f'cp -p /usr/bin/{program} /tmp/{program} && mv /tmp/{program} /usr/bin/{program}')
 
     for _night in range(2):
         configured.root_shell('nightly-update || true')
 
-    assert configured.root_shell('pidof dockerd') != before
+    for program, process in before.items():
+        assert configured.root_shell(f'pidof {program}') != process
+
     log = configured.shell('cat /var/log/rpi/update.log')
 
     assert configured.shell('cat /var/lib/rpi/last-update').endswith(': ok\n'), log

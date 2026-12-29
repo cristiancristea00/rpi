@@ -50,6 +50,14 @@ table inet host {
         iifname $outside tcp dport 22 accept
     }
 
+    # The resolver asks Tailscale for the names of its machines. While Tailscale
+    # does not run, these questions would go to the internet in the clear.
+    chain output {
+        type filter hook output priority filter; policy accept;
+
+        oifname != "tailscale0" ip daddr 100.100.100.100 reject
+    }
+
     # Published container ports are forwarded, so the chain above never sees
     # them. This one runs before Docker's.
     chain forward {

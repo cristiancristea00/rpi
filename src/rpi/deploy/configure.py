@@ -16,7 +16,7 @@ from rpi.deploy.tasks.kernel import configure_kernel
 from rpi.deploy.tasks.memory import configure_memory
 from rpi.deploy.tasks.network import configure_network
 from rpi.deploy.tasks.packages import configure_packages
-from rpi.deploy.tasks.resolver import configure_resolver
+from rpi.deploy.tasks.resolver import configure_resolver, replace_broken_resolver
 from rpi.deploy.tasks.rex import configure_rex
 from rpi.deploy.tasks.shell import configure_shell
 from rpi.deploy.tasks.ssh import configure_ssh
@@ -34,6 +34,7 @@ ProgressLog.register(ctx_state.get())
 _SETTINGS: Final[Settings] = host.data.settings
 _HOST: Final[HostSettings] = host.data.host_settings
 
+replace_broken_resolver()
 configure_packages(_HOST)
 configure_system(_SETTINGS.site)
 configure_boot(_HOST)
