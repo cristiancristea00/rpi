@@ -7,7 +7,7 @@ from typing import Final
 import functools
 
 from rpi.installer import user_connection
-from rpi.keychain import USER_PASSWORD, read_secret
+from rpi.keychain import read_secret, user_password
 from rpi.log import configure_logging
 from rpi.paths import HOSTS_FILE
 from rpi.settings import HostSettings, Settings, load_settings
@@ -23,7 +23,7 @@ def _host_data(host: HostSettings) -> dict[str, object]:
     return {
         'connection': user_connection(_SETTINGS, host),
         # Read only for a host that is connected, so that one without a password does not stop the others.
-        'read_sudo_password': functools.partial(read_secret, USER_PASSWORD),
+        'read_sudo_password': functools.partial(read_secret, user_password(host)),
         'settings': _SETTINGS,
         'host_settings': host,
     }

@@ -9,7 +9,8 @@ import subprocess
 import pytest
 
 from rpi.algorithms import supported_host_key_types
-from rpi.remote import RemoteError
+from rpi.remote import Connection, RemoteError
+from rpi.secrets import change_password
 from tests.system import require_no_change
 from tests.vm.conftest import SERVICES, Installation
 
@@ -159,6 +160,31 @@ def test_scripts_write_the_common_log_format(configured: Installation) -> None:
     assert lines
     assert all(_LOG_LINE.fullmatch(line) for line in lines), lines
     assert configured.shell('cat /var/lib/rpi/last-update').endswith(': ok\n')
+
+
+def test_the_password_can_be_changed(configured: Installation) -> None:
+    connection: Final[Connection] = configured.connection
+    new: Final[str] = 'new "$HOME" \'\\ pässword'
+    change_password(connection, current=configured.password, new=new)
+
+    try:
+        assert connection.accepts_password(new)
+        assert not connection.accepts_password(configured.password)
+    finally:
+        change_password(connection, current=new, new=configured.password)
+
+    assert connection.accepts_password(configured.password)
+
+
+def test_a_password_that_sudo_refuses_changes_nothing(
+    configured: Installation, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # sudo reads only the first thousand characters.
+    with pytest.raises(RemoteError):
+        change_password(configured.connection, current=configured.password, new='x' * 2000)
+
+    assert 'so the old one is back' in capfd.readouterr().err
+    assert configured.connection.accepts_password(configured.password)
 
 
 def test_the_maintenance_writes_its_own_log(configured: Installation) -> None:

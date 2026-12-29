@@ -154,7 +154,7 @@ kernel_nights = "even"
             **os.environ,
             'RPI_HOSTS_FILE': str(hosts),
             'RPI_STATE_DIRECTORY': str(directory / 'state'),
-            'RPI_SECRET_USER_PASSWORD': USER_PASSWORD,
+            'RPI_SECRET_USER_PASSWORD_VM': USER_PASSWORD,
             'RPI_SECRET_TAILSCALE_KEY_VM': '',
         }
     )

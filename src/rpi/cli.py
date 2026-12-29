@@ -20,16 +20,13 @@ lazy from rpi.image import fetch_image
 lazy from rpi.inspection import check, measure
 lazy from rpi.installer import Target, install
 lazy from rpi.keychain import (
-    USER_PASSWORD,
     WIFI_PASSPHRASE,
-    KeychainItem,
-    has_secret,
     read_secret,
-    store_secret,
-    tailscale_key,
+    user_password,
 )
 lazy from rpi.medium import prepare_medium
 lazy from rpi.release import ImageKind, find_latest_release
+lazy from rpi.secrets import enter_secrets
 lazy from rpi.settings import Board, HostSettings, Settings, load_settings
 
 
@@ -71,9 +68,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     secrets: Final[argparse.ArgumentParser] = commands.add_parser(
-        'secrets', help='store the passwords and keys in the macOS Keychain'
+        'secrets', help='store the passwords and keys in the macOS Keychain, or replace them'
     )
-    secrets.add_argument('--replace', action='store_true', help='ask again for the ones already stored')
+    secrets.add_argument(
+        'hosts', nargs='*', help='names from `hosts.toml`, to ask only for theirs; all of them and the Wi-Fi by default'
+    )
     secrets.set_defaults(run=_run_secrets)
 
     image: Final[argparse.ArgumentParser] = commands.add_parser(
@@ -117,14 +116,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _run_secrets(options: argparse.Namespace) -> None:
-    for item in _required_secrets(load_settings(HOSTS_FILE)):
-        if has_secret(item) and not options.replace:
-            _LOGGER.info('The Keychain already has %s', item.description)
-            continue
-
-        _LOGGER.info('Enter %s', item.description)
-        store_secret(item)
-        _LOGGER.info('Stored %s in the Keychain as %s', item.description, item.account)
+    settings: Final[Settings] = load_settings(HOSTS_FILE)
+    enter_secrets(settings, _select_hosts(settings, options.hosts), with_wifi=not options.hosts)
 
 
 def _run_image(_options: argparse.Namespace) -> None:
@@ -184,7 +177,7 @@ def _run_install(options: argparse.Namespace) -> None:
     install(
         settings,
         host,
-        user_password=read_secret(USER_PASSWORD),
+        user_password=read_secret(user_password(host)),
         confirm=confirm,
         before_restart=before_restart,
     )
@@ -199,7 +192,7 @@ def _run_check(options: argparse.Namespace) -> None:
     settings: Final[Settings] = load_settings(HOSTS_FILE)
     _run_for_each(
         _select_hosts(settings, options.hosts),
-        lambda host: check(settings, host, sudo_password=read_secret(USER_PASSWORD)),
+        lambda host: check(settings, host, sudo_password=read_secret(user_password(host))),
     )
 
 
@@ -207,7 +200,7 @@ def _run_measure(options: argparse.Namespace) -> None:
     settings: Final[Settings] = load_settings(HOSTS_FILE)
 
     def show(host: HostSettings) -> None:
-        report: Final[str] = measure(settings, host, sudo_password=read_secret(USER_PASSWORD))
+        report: Final[str] = measure(settings, host, sudo_password=read_secret(user_password(host)))
         # The report is what the user asked for, not a log line.
         sys.stdout.write(f'{host.label}\n{report}\n')
 
@@ -232,9 +225,3 @@ def _run_for_each(hosts: Sequence[HostSettings], action: Callable[[HostSettings]
 
 def _select_hosts(settings: Settings, names: Sequence[str]) -> tuple[HostSettings, ...]:
     return tuple(settings.host(name) for name in names) or settings.hosts
-
-
-def _required_secrets(settings: Settings) -> tuple[KeychainItem, ...]:
-    wifi: Final[tuple[KeychainItem, ...]] = () if settings.site.wifi is None else (WIFI_PASSPHRASE,)
-
-    return (USER_PASSWORD, *wifi, *(tailscale_key(host.name) for host in settings.hosts))

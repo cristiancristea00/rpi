@@ -101,6 +101,16 @@ class Connection:
             {'sudo_password': sudo_password, 'script': f'{_render_variables(variables or {})}{script}'},
         )
 
+    def accepts_password(self, password: str) -> bool:
+        """Return whether `password` is the one with which the user may use sudo.
+
+        Raises:
+            RemoteError: The connection failed.
+        """
+        script: Final[str] = 'if printf "%s\\n" "$password" | sudo -k -S -p "" true 2> /dev/null; then echo yes; fi\n'
+
+        return self.run(script, {'password': password}) == 'yes\n'
+
     def key_exchange(self) -> str:
         """Return the name of the key exchange that a connection to the Raspberry Pi uses.
 

@@ -10,7 +10,7 @@ import os
 import pytest
 
 from rpi.installer import user_connection
-from rpi.keychain import USER_PASSWORD, read_secret
+from rpi.keychain import read_secret, user_password
 from rpi.paths import HOSTS_FILE
 from rpi.settings import HostSettings, Settings, load_settings
 from tests.system import Environment, System
@@ -48,7 +48,7 @@ def fixture_raspberry_pi(request: pytest.FixtureRequest) -> RaspberryPi:
         connection=user_connection(settings, host),
         environment=Environment(os.environ),
         host=host,
-        password=read_secret(USER_PASSWORD),
+        password=read_secret(user_password(host)),
     )
     # The first run after a restart may still have to remove what an update of the bootloader has left.
     raspberry_pi.apply()

@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
+from typing import Final
 
 import types
 
@@ -33,6 +34,24 @@ def test_one_failure_does_not_hide_the_other_hosts(settings: Settings, monkeypat
 
     assert cli.main(['check']) == 1
     assert checked == ['rpi5', 'rpi4']
+
+
+@pytest.mark.parametrize(
+    ('arguments', 'names', 'with_wifi'), [([], ['rpi5', 'rpi4'], True), (['rpi4'], ['rpi4'], False)]
+)
+def test_names_limit_the_secrets(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, arguments: list[str], names: list[str], *, with_wifi: bool
+) -> None:
+    calls: Final[list[tuple[list[str], bool]]] = []
+    monkeypatch.setattr(cli, 'load_settings', lambda _path: settings)
+    monkeypatch.setattr(
+        cli,
+        'enter_secrets',
+        lambda _settings, hosts, *, with_wifi: calls.append(([host.name for host in hosts], with_wifi)),
+    )
+
+    assert cli.main(['secrets', *arguments]) == 0
+    assert calls == [(names, with_wifi)]
 
 
 def test_every_lazy_name_exists() -> None:
