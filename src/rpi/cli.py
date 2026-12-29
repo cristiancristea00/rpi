@@ -142,7 +142,7 @@ def _run_prepare(options: argparse.Namespace) -> None:
     passphrase: Final[str | None] = read_secret(WIFI_PASSPHRASE) if options.wifi else None
     latest_version: Final[str] = find_latest_release(ImageKind.RaspberryPi).version
     prepare_medium(settings, host, options.volume, latest_version=latest_version, passphrase=passphrase)
-    _LOGGER.info('Eject the drive, connect it to %s with a network cable, and turn the Raspberry Pi on', host.name)
+    _LOGGER.info('Eject the drive, connect it to %s with a network cable, and turn it on', host.label)
 
 
 def _run_install(options: argparse.Namespace) -> None:
@@ -150,7 +150,7 @@ def _run_install(options: argparse.Namespace) -> None:
     host: Final[HostSettings] = settings.host(options.host)
 
     def confirm(target: Target) -> None:
-        _LOGGER.info('%s is a %s', target.host_name, target.board_model or 'virtual machine')
+        _LOGGER.info('%s reports the model %s', target.label, target.board_model or 'none')
         _LOGGER.warning(
             'Everything on %s will be erased: %s, serial number %s, %.0f GB%s',
             target.disk,
@@ -161,7 +161,7 @@ def _run_install(options: argparse.Namespace) -> None:
         )
 
         if target.judgement.explanation:
-            _LOGGER.warning('%s may not start from it: %s', target.host_name, target.judgement.explanation)
+            _LOGGER.warning('%s may not start from it: %s', target.label, target.judgement.explanation)
 
         answer: Final[str] = options.erase or input(f'Type {target.disk} to erase it: ')
 
@@ -176,7 +176,7 @@ def _run_install(options: argparse.Namespace) -> None:
             return
 
         input(
-            f'Remove the drive that {target.host_name} was started from ({target.medium}), and erase it later, because '
+            f'Remove the drive that {target.label} was started from ({target.medium}), and erase it later, because '
             'it may hold the wireless passphrase. Then press Enter: '
         )
 

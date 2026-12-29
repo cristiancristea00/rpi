@@ -83,7 +83,7 @@ def prepare_medium(
     _LOGGER.info(
         'Prepared %s for %s, using %s',
         volume,
-        host.name,
+        host.label,
         'the cable' if wpa_supplicant is None else 'the cable or Wi-Fi',
     )
 

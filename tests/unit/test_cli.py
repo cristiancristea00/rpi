@@ -32,7 +32,7 @@ def test_one_failure_does_not_hide_the_other_hosts(settings: Settings, monkeypat
     monkeypatch.setattr(cli, 'check', check)
 
     assert cli.main(['check']) == 1
-    assert checked == ['pi5', 'pi4']
+    assert checked == ['rpi5', 'rpi4']
 
 
 def test_every_lazy_name_exists() -> None:

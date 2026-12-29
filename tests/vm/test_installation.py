@@ -88,7 +88,7 @@ def test_nothing_of_the_installer_is_left(installation: Installation) -> None:
 
 
 @pytest.mark.parametrize(
-    ('board', 'chip', 'revision'), [(Board.Pi4, 'bcm2711', '00c03114'), (Board.Pi5, 'bcm2712', '00d04170')]
+    ('board', 'chip', 'revision'), [(Board.Rpi4, 'bcm2711', '00c03114'), (Board.Rpi5, 'bcm2712', '00d04170')]
 )
 def test_the_tools_of_alpine_accept_the_boot_order(
     installation: Installation, board: Board, chip: str, revision: str
@@ -96,9 +96,11 @@ def test_the_tools_of_alpine_accept_the_boot_order(
     # Everything is real but the chip and the board, whose files the tools find in another place.
     configuration = set_wanted_order('[all]\nBOOT_UART=1\nBOOT_ORDER=0xf1\nPCIE_PROBE=1\n', board)
     files = resources.files('rpi') / 'deploy/files/usr/local/lib/rpi'
+    # Alpine names the packages with a shorter name of the board.
+    package = f'raspberrypi-eeprom-{board.removeprefix("r")}'
     output = installation.root_shell(
         shell(
-            t'configuration={configuration} chip={chip} revision={revision} package={f"raspberrypi-eeprom-{board}"} '
+            t'configuration={configuration} chip={chip} revision={revision} package={package} '
             t'log={(files / "log.sh").read_text()} writer={(files / "write-bootloader").read_text()}\n'
         )
         + r"""
@@ -174,7 +176,7 @@ from rpi.settings import Board
 
 config.SUDO = True
 install_file('/usr/local/lib/rpi/log.sh')
-configure_bootloader(copy.replace(host.data.host_settings, board=Board.Pi5))
+configure_bootloader(copy.replace(host.data.host_settings, board=Board.Rpi5))
 """)
 
     def apply() -> str:
@@ -227,7 +229,7 @@ configure_bootloader(copy.replace(host.data.host_settings, board=Board.Pi5))
     ('board', 'fan', 'expected'),
     [
         (
-            Board.Pi5,
+            Board.Rpi5,
             ConnectorFan(curve=(FanStep(temperature=50, speed=30), FanStep(temperature=70, speed=100))),
             {
                 '/cooling_fan status': 'okay',
@@ -236,10 +238,10 @@ configure_bootloader(copy.replace(host.data.host_settings, board=Board.Pi5))
                 f'{_TRIPS}/cpu-vhot temperature': '70000',
             },
         ),
-        (Board.Pi4, _SWITCHED, _SWITCHED_VALUES),
-        (Board.Pi5, _SWITCHED, _SWITCHED_VALUES),
+        (Board.Rpi4, _SWITCHED, _SWITCHED_VALUES),
+        (Board.Rpi5, _SWITCHED, _SWITCHED_VALUES),
         (
-            Board.Pi4,
+            Board.Rpi4,
             PwmFan(pin=13, curve=(FanStep(temperature=45, speed=40),)),
             {
                 '/soc/gpio@7e200000/pwm_pins brcm,pins': '13',
@@ -249,7 +251,7 @@ configure_bootloader(copy.replace(host.data.host_settings, board=Board.Pi5))
             },
         ),
         (
-            Board.Pi4,
+            Board.Rpi4,
             PoeFan(temperatures=(41, 46, 51, 56)),
             {f'{_TRIPS}/trip0 temperature': '41000', f'{_TRIPS}/trip3 temperature': '56000'},
         ),
@@ -266,7 +268,7 @@ def test_the_device_tree_of_alpine_knows_the_fans(
         disk='/dev/sda',
         container_ports=(),
         kernel_nights=KernelNights.Even,
-        clock_battery=board is Board.Pi5,
+        clock_battery=board is Board.Rpi5,
         wifi=False,
         fan=fan,
     )
@@ -282,7 +284,7 @@ def test_the_device_tree_of_alpine_knows_the_fans(
             overlay, *parameters = value.split(',')
             overlays.append([f'overlays/{overlay}.dtbo', *parameters])
 
-    tree = 'bcm2711-rpi-4-b.dtb' if board is Board.Pi4 else 'bcm2712-rpi-5-b.dtb'
+    tree = 'bcm2711-rpi-4-b.dtb' if board is Board.Rpi4 else 'bcm2712-rpi-5-b.dtb'
     merges = ''.join(shell(t'dtmerge tree.dtb new.dtb {words}; mv new.dtb tree.dtb\n') for words in overlays)
     values = ''.join(shell(t'fdtget tree.dtb {query.split()}\n') for query in expected)
     output = device_trees.root_shell(shell(t'set -e; cd {_DEVICE_TREES}; cp {tree} tree.dtb\n') + merges + values)

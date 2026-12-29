@@ -97,7 +97,7 @@ containers_come_back ||
 
 if [ "$board" != virtual ]; then
     case $board in
-        pi4) drives='SD and USB' ;;
+        rpi4) drives='SD and USB' ;;
         *) drives='SD, USB, and NVMe' ;;
     esac
 

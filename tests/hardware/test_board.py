@@ -100,7 +100,7 @@ def test_the_bootloader_describes_itself(raspberry_pi: RaspberryPi) -> None:
     assert facts['model'].startswith('Raspberry Pi')
     assert bootloader.configuration
 
-    if host.board is Board.Pi5:
+    if host.board is Board.Rpi5:
         # An old one of a Raspberry Pi 4 does not tell when it was built, and only a Raspberry Pi 5 asks its supply.
         assert bootloader.built is not None
         assert bootloader.supply_milliamperes is not None

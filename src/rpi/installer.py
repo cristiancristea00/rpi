@@ -35,8 +35,8 @@ _RETRY_SECONDS: Final[float] = 3.0
 _VIRTUAL_MODELS: Final[frozenset[str]] = frozenset({'', 'linux,dummy-virt'})
 _MODELS: Final[frozendict[Board, tuple[str, ...]]] = frozendict(
     {
-        Board.Pi4: ('Raspberry Pi 4', 'Raspberry Pi Compute Module 4'),
-        Board.Pi5: ('Raspberry Pi 5', 'Raspberry Pi Compute Module 5'),
+        Board.Rpi4: (Board.Rpi4.model, 'Raspberry Pi Compute Module 4'),
+        Board.Rpi5: (Board.Rpi5.model, 'Raspberry Pi Compute Module 5'),
     }
 )
 
@@ -51,7 +51,7 @@ class InstallationError(RpiError):
 class Target:
     """What the Raspberry Pi reports about the drive that is about to be erased."""
 
-    host_name: Final[str]
+    label: Final[str]
     board_model: Final[str]
     disk: Final[str]
     disk_model: Final[str]
@@ -127,12 +127,12 @@ def install(
         known_hosts=installer_known_hosts(host),
         identity_file=settings.user.identity_file,
     )
-    _LOGGER.info('Waiting for the installer on %s', host.name)
+    _LOGGER.info('Waiting for the installer on %s', host.label)
     _wait_until_reachable(installer, host)
     target: Final[Target] = _describe(installer, host)
 
     if target.judgement.verdict is Verdict.Impossible:
-        message: Final[str] = f'{host.name} could not start from {host.disk}: {target.judgement.explanation}'
+        message: Final[str] = f'{host.label} could not start from {host.disk}: {target.judgement.explanation}'
         raise InstallationError(message)
 
     confirm(target)
@@ -161,14 +161,14 @@ def install(
     # The first login to the new system is verified too, because its keys arrive from the installer.
     record_host_keys(host, public_keys)
     before_restart(target)
-    _LOGGER.info('Restarting %s', host.name)
+    _LOGGER.info('Restarting %s', host.label)
     # In the background, so that the connection ends normally before the network goes away.
     installer.run('(sleep 1; reboot) > /dev/null 2>&1 &\n')
     connection: Final[Connection] = user_connection(settings, host)
 
     # The installer has other host keys and does not let the user in, so an answer can only come from the new system.
     _wait_until_reachable(connection, host)
-    _LOGGER.info('%s runs from %s, and %s can log in', host.name, host.disk, connection.user)
+    _LOGGER.info('%s runs from %s, and %s can log in', host.label, host.disk, connection.user)
 
 
 def _known_hosts(host: HostSettings) -> Path:
@@ -184,7 +184,7 @@ def _describe(installer: Connection, host: HostSettings) -> Target:
     )
 
     if facts['root'] != 'tmpfs':
-        message = f'{host.name} runs from a drive, not from a prepared image; installing it again would erase it'
+        message = f'{host.label} runs from a drive, not from a prepared image; installing it again would erase it'
         raise InstallationError(message)
 
     if not _is_board(facts['model'], host.board):
@@ -194,11 +194,11 @@ def _describe(installer: Connection, host: HostSettings) -> Target:
     disk_sectors: Final[int] = int(facts['disk_sectors'] or 0)
 
     if disk_sectors * _SECTOR_BYTES < _SMALLEST_DISK_BYTES:
-        message = f'{host.name} has no drive {host.disk} of at least {_SMALLEST_DISK_BYTES // 10**9} GB'
+        message = f'{host.label} has no drive {host.disk} of at least {_SMALLEST_DISK_BYTES // 10**9} GB'
         raise InstallationError(message)
 
     return Target(
-        host_name=host.name,
+        label=host.label,
         board_model=facts['model'],
         disk=host.disk,
         disk_model=facts['disk_model'],
@@ -221,7 +221,7 @@ def _is_board(model: str, board: Board) -> bool:
 
 def _wait_until_reachable(connection: Connection, host: HostSettings) -> None:
     if not connection.known_hosts.exists():
-        message = f'the host keys of {host.name} are not known; run: uv run rpi prepare {host.name} <volume>'
+        message = f'the host keys of {host.label} are not known; run: uv run rpi prepare {host.name} <volume>'
         raise InstallationError(message)
 
     deadline: Final[float] = time.monotonic() + _START_TIMEOUT_SECONDS
@@ -229,7 +229,7 @@ def _wait_until_reachable(connection: Connection, host: HostSettings) -> None:
     while (problem := connection.find_problem()) is not None:
         if time.monotonic() > deadline:
             minutes = f'{_START_TIMEOUT_SECONDS / 60:.0f}'
-            message = f'{host.name} did not let {connection.user} in within {minutes} minutes: {problem}'
+            message = f'{host.label} did not let {connection.user} in within {minutes} minutes: {problem}'
             raise InstallationError(message)
 
         time.sleep(_RETRY_SECONDS)

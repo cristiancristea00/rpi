@@ -42,21 +42,21 @@ def test_one_failure_does_not_keep_the_others_from_being_recorded(
     settings: Settings, commands: list[list[str]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     def run(connection: Connection, script: str) -> str:
-        if connection.host_name == 'pi5':
-            message = 'pi5 is turned off'
+        if connection.host_name == 'rpi5':
+            message = 'rpi5 is turned off'
             raise RemoteError(message)
 
-        return 'ssh-ed25519 AAAA pi4\n' if 'ssh_host' in script else ''
+        return 'ssh-ed25519 AAAA rpi4\n' if 'ssh_host' in script else ''
 
     monkeypatch.setattr(Connection, 'run', run)
-    (tmp_path / 'pi4').mkdir()
+    (tmp_path / 'rpi4').mkdir()
     commands.append([])
 
     with pytest.raises(ApplyError):
         apply(settings, settings.hosts)
 
-    assert (tmp_path / 'pi4/known_hosts').read_text() == 'pi4 ssh-ed25519 AAAA\n'
-    assert 'Host pi5' in (tmp_path / 'ssh_config').read_text()
+    assert (tmp_path / 'rpi4/known_hosts').read_text() == 'rpi4 ssh-ed25519 AAAA\n'
+    assert 'Host rpi5' in (tmp_path / 'ssh_config').read_text()
 
 
 @pytest.mark.parametrize(
@@ -70,6 +70,7 @@ def test_a_boot_order_that_stays_is_reported(
     is_reported: bool,
 ) -> None:
     monkeypatch.setattr(Connection, 'run', lambda _connection, _script: note)
-    apply_module._report_bootloader(user_connection(settings, settings.host('pi5')))
+    host = settings.host('rpi5')
+    apply_module._report_bootloader(user_connection(settings, host), host)
 
-    assert ('pi5 keeps its boot order' in caplog.text) is is_reported
+    assert ('rpi5 (Raspberry Pi 5) keeps its boot order' in caplog.text) is is_reported

@@ -34,7 +34,7 @@ gh actions-lock && uv run --group shell --group workflows actionlint &&
 # After a change to what runs on a Raspberry Pi; takes about three minutes:
 uv run pytest tests/vm -n 6 --dist loadfile
 # By hand, on one in hosts.toml; keeps it busy for ten minutes and restarts it:
-uv run pytest tests/hardware --board pi5 -v -s
+uv run pytest tests/hardware --board rpi5 -v -s
 ```
 
 ## Conventions

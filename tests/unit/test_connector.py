@@ -58,17 +58,17 @@ def fixture_sent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_S
 @pytest.fixture(name='connector')
 def fixture_connector(tmp_path: Path) -> OpenSshConnector:
     connection = Connection(
-        host_name='pi5',
+        host_name='rpi5',
         user='alice',
         address='127.0.0.1',
         port=1,
         known_hosts=tmp_path / 'known_hosts',
         identity_file=None,
     )
-    inventory = Inventory(([('@openssh/pi5', {'connection': connection, 'sudo_password': 'secret'})], {}))
+    inventory = Inventory(([('@openssh/rpi5', {'connection': connection, 'sudo_password': 'secret'})], {}))
     state = State(inventory, Config())
 
-    return OpenSshConnector(state, inventory.get_host('pi5'))
+    return OpenSshConnector(state, inventory.get_host('rpi5'))
 
 
 def test_a_command_runs_as_the_user(connector: OpenSshConnector, sent: _Sent) -> None:

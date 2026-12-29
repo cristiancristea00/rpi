@@ -50,11 +50,11 @@ def test_the_environment_replaces_the_keychain(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(subprocess, 'run', run)
     monkeypatch.setenv('RPI_SECRET_USER_PASSWORD', 'correct horse')
-    monkeypatch.setenv('RPI_SECRET_TAILSCALE_KEY_PI5', '')
+    monkeypatch.setenv('RPI_SECRET_TAILSCALE_KEY_RPI5', '')
 
     assert has_secret(USER_PASSWORD)
     assert read_secret(USER_PASSWORD) == 'correct horse'
-    assert not has_secret(tailscale_key('pi5'))
+    assert not has_secret(tailscale_key('rpi5'))
 
 
 def test_an_error_does_not_repeat_the_output(security: dict[str, object]) -> None:

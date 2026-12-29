@@ -18,7 +18,7 @@ from rpi.settings import HostSettings, Settings
 
 _MODIFIED: Final[int] = 1_798_000_000
 _KEY: Final[HostKey] = HostKey(
-    key_type=HostKeyType.MlDsa44Ed25519, private='PRIVATE\n', public='ssh-mldsa44-ed25519 AAAA pi5-installer'
+    key_type=HostKeyType.MlDsa44Ed25519, private='PRIVATE\n', public='ssh-mldsa44-ed25519 AAAA rpi5-installer'
 )
 
 
@@ -96,24 +96,24 @@ def test_preparing_replaces_what_another_run_or_macos_left(
     settings: Settings, host: HostSettings, volume: Path
 ) -> None:
     (volume / 'other.apkovl.tar.gz').write_bytes(b'')
-    (volume / '._pi5.apkovl.tar.gz').write_bytes(b'')
+    (volume / '._rpi5.apkovl.tar.gz').write_bytes(b'')
 
     prepare_medium(settings, host, volume, latest_version='3.25.1')
 
-    assert [path.name for path in volume.glob('*apkovl*')] == ['pi5.apkovl.tar.gz']
+    assert [path.name for path in volume.glob('*apkovl*')] == ['rpi5.apkovl.tar.gz']
     assert 'dtparam=pciex1' in (volume / 'usercfg.txt').read_text().splitlines()
 
-    with _open((volume / 'pi5.apkovl.tar.gz').read_bytes()) as archive:
+    with _open((volume / 'rpi5.apkovl.tar.gz').read_bytes()) as archive:
         public_keys = [_read(archive, f'etc/ssh/{key_type.file_name}.pub') for key_type in supported_host_key_types()]
 
     known_hosts = (volume.parent / 'installer_known_hosts').read_text().splitlines()
 
     assert [line.split()[1:] for line in known_hosts] == [key.split()[:2] for key in public_keys]
-    assert {line.split()[0] for line in known_hosts} == {'pi5'}
+    assert {line.split()[0] for line in known_hosts} == {'rpi5'}
 
 
 def test_pcie_stays_off_without_an_nvme_drive(settings: Settings, volume: Path) -> None:
-    prepare_medium(settings, settings.host('pi4'), volume, latest_version='3.25.1')
+    prepare_medium(settings, settings.host('rpi4'), volume, latest_version='3.25.1')
 
     assert 'pciex1' not in (volume / 'usercfg.txt').read_text()
 
@@ -145,4 +145,4 @@ def test_a_host_key_does_not_show_its_private_half() -> None:
 
 
 def test_known_hosts_holds_only_what_is_compared() -> None:
-    assert render_known_hosts('pi5', ['ssh-ed25519 AAAA comment']) == 'pi5 ssh-ed25519 AAAA\n'
+    assert render_known_hosts('rpi5', ['ssh-ed25519 AAAA comment']) == 'rpi5 ssh-ed25519 AAAA\n'

@@ -40,13 +40,13 @@ wpa3_only = false
 # commit = "0000000000000000000000000000000000000000"
 
 # One table per Raspberry Pi. Its name becomes the host name.
-[hosts.pi5]
+[hosts.rpi5]
 # How the Mac reaches it. Reserve the address in your router, so that it stays the
-# same. Once Tailscale runs, its name there, such as "pi5", works from everywhere.
+# same. Once Tailscale runs, its name there, such as "rpi5", works from everywhere.
 address = "192.168.1.50"
 
-# "pi4" or "pi5".
-board = "pi5"
+# "rpi4" or "rpi5".
+board = "rpi5"
 
 # The drive to install to, and to erase: /dev/mmcblk0 for an SD card, /dev/sda
 # for a USB drive, or /dev/nvme0n1 for an NVMe drive.
@@ -71,7 +71,7 @@ clock_battery = false
 # off. The curve has up to four steps: the speed in percent from a temperature in
 # degrees Celsius on. The fan goes back a step, or off, when it is 5 degrees
 # colder again. Without a curve, the defaults stay.
-# [hosts.pi5.fan]
+# [hosts.rpi5.fan]
 # type = "connector"
 # curve = [
 #     { temperature = 50, speed = 30 },
@@ -79,9 +79,9 @@ clock_battery = false
 #     { temperature = 75, speed = 100 },
 # ]
 
-[hosts.pi4]
+[hosts.rpi4]
 address = "192.168.1.40"
-board = "pi4"
+board = "rpi4"
 disk = "/dev/sda"
 container_ports = []
 kernel_nights = "odd"
@@ -89,18 +89,18 @@ wifi = false
 
 # A fan that is on or off, such as the official Case Fan of a Raspberry Pi 4. It
 # stops when it is 10 degrees colder again. The pin is a GPIO number.
-# [hosts.pi4.fan]
+# [hosts.rpi4.fan]
 # type = "switched"
 # pin = 14
 # temperature = 60
 
 # A fan with a speed, on GPIO 12, 13, 18, or 19 of a Raspberry Pi 4. It can have a
 # curve like the one above.
-# [hosts.pi4.fan]
+# [hosts.rpi4.fan]
 # type = "pwm"
 # pin = 18
 
 # The fan of a PoE or PoE+ HAT. It runs faster from each of these on.
-# [hosts.pi4.fan]
+# [hosts.rpi4.fan]
 # type = "poe"
 # temperatures = [40, 45, 50, 55]

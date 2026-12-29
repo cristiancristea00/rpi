@@ -56,9 +56,20 @@ class SettingsError(RpiError):
 class Board(enum.StrEnum):
     """The hardware a host runs on."""
 
-    Pi4 = 'pi4'
-    Pi5 = 'pi5'
+    Rpi4 = 'rpi4'
+    Rpi5 = 'rpi5'
     Virtual = 'virtual'  # The QEMU machine of the tests.
+
+    @property
+    def model(self) -> str:
+        """The name of the hardware for people. A Raspberry Pi starts the name it reports with it."""
+        match self:
+            case Board.Rpi4:
+                return 'Raspberry Pi 4'
+            case Board.Rpi5:
+                return 'Raspberry Pi 5'
+            case Board.Virtual:
+                return 'virtual machine'
 
 
 @final
@@ -171,6 +182,11 @@ class HostSettings:
     fan: Final[Fan | None]
 
     @property
+    def label(self) -> str:
+        """The name for messages, which says what kind of machine it is."""
+        return f'{self.name} ({self.board.model})'
+
+    @property
     def boots_from_nvme(self) -> bool:
         """Whether the system disk is behind the PCIe connector, which the firmware leaves off by default."""
         return self.disk.startswith('/dev/nvme')
@@ -231,11 +247,11 @@ _SSH_PORT: Final[int] = 22
 
 _FAN_BOARDS: Final[frozendict[_FanType, tuple[Board, ...]]] = frozendict(
     {
-        _FanType.Connector: (Board.Pi5,),
-        _FanType.Switched: (Board.Pi4, Board.Pi5),
+        _FanType.Connector: (Board.Rpi5,),
+        _FanType.Switched: (Board.Rpi4, Board.Rpi5),
         # The kernel's description of this fan names the pins in a way that only a Raspberry Pi 4 understands.
-        _FanType.Pwm: (Board.Pi4,),
-        _FanType.Poe: (Board.Pi4,),
+        _FanType.Pwm: (Board.Rpi4,),
+        _FanType.Poe: (Board.Rpi4,),
     }
 )
 # The first two pins are for the memory of a HAT.
@@ -495,8 +511,8 @@ def _parse_host(table: _Table, *, name: str, site: SiteSettings) -> HostSettings
         message = f'{table.name_of("wifi")} is on, but site.wifi does not describe the network'
         raise SettingsError(message)
 
-    if host.boots_from_nvme and host.board is Board.Pi4:
-        message = f'{table.name_of("disk")} is an NVMe drive, which a Raspberry Pi 4 cannot have'
+    if host.boots_from_nvme and host.board is Board.Rpi4:
+        message = f'{table.name_of("disk")} is an NVMe drive, which a {Board.Rpi4.model} cannot have'
         raise SettingsError(message)
 
     table.finish()

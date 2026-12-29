@@ -63,9 +63,9 @@ def boot_files(board: Board) -> tuple[str, ...]:
     match board:
         case Board.Virtual:
             return ('vmlinuz-virt', 'initramfs-virt')
-        case Board.Pi4:
+        case Board.Rpi4:
             return (*_RASPBERRY_PI_FILES, 'start4.elf')
-        case Board.Pi5:
+        case Board.Rpi5:
             return _RASPBERRY_PI_FILES
 
 
@@ -87,7 +87,7 @@ def render_firmware_settings(host: HostSettings) -> str:
     # The value that Raspberry Pi documents for its own battery, in microvolts. Charging is off without it.
     battery: Final[str] = (
         '# Charge the battery of the clock.\ndtparam=rtc_bbat_vchg=3000000\n'
-        if host.clock_battery and host.board is Board.Pi5
+        if host.clock_battery and host.board is Board.Rpi5
         else ''
     )
     fan: Final[_FanSettings] = _FanSettings() if host.fan is None else _render_fan(host.fan)

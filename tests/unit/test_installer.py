@@ -73,7 +73,7 @@ def test_the_user_sees_what_will_be_erased(start: Callable[..., Target], host: H
     ('changes', 'message'),
     [
         ({'root': 'ext4'}, 'runs from a drive'),
-        ({'model': 'Raspberry Pi 4 Model B Rev 1.4'}, r'hosts\.toml says pi5'),
+        ({'model': 'Raspberry Pi 4 Model B Rev 1.4'}, r'hosts\.toml says rpi5'),
         ({'disk_sectors': ''}, 'has no drive'),
         ({'disk_sectors': '2000000'}, 'at least 4 GB'),
         ({'bootloader_configuration': 'BOOT_ORDER=0xf41|'}, 'could not start from /dev/nvme0n1'),

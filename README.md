@@ -28,19 +28,19 @@ You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/), and GnuPG
    Keychain: `uv run rpi secrets`.
 4. Download and verify Alpine: `uv run rpi image`.
 
-Then, for each Raspberry Pi, here `pi5`:
+Then, for each Raspberry Pi, here `rpi5`:
 
 5. Flash the file from `state/images/` with
    [Raspberry Pi Imager](https://www.raspberrypi.com/software/) ("Use custom"),
    to the drive the Raspberry Pi will run from, or to an SD card to install
    from.
 6. Reconnect the drive and prepare it:
-   `uv run rpi prepare pi5 /Volumes/PIBOOT`. Add `--wifi` only if you have no
+   `uv run rpi prepare rpi5 /Volumes/PIBOOT`. Add `--wifi` only if you have no
    network cable.
 7. Start the Raspberry Pi from that drive and install:
-   `uv run rpi install pi5`. This erases the drive named in `hosts.toml`, after
+   `uv run rpi install rpi5`. This erases the drive named in `hosts.toml`, after
    asking.
-8. Configure: `uv run rpi apply pi5`, and restart the Raspberry Pi. Repeat this
+8. Configure: `uv run rpi apply rpi5`, and restart the Raspberry Pi. Repeat this
    after every change to `hosts.toml`; it changes only what is different. A new
    user or host name needs a new installation. Leave the power on meanwhile,
    because the first run may also write the bootloader. If that is interrupted,
@@ -94,7 +94,7 @@ If one is stolen, remove it there too, and change the Wi-Fi passphrase.
 
 `uv run rpi apply` writes `state/ssh_config`, which has the addresses, the host
 keys, and post-quantum algorithms, because macOS prefers classical ones. For
-`ssh pi5` and Rex, add this at the top of `~/.ssh/config`:
+`ssh rpi5` and Rex, add this at the top of `~/.ssh/config`:
 
 ```text
 Include ~/path/to/rpi/state/ssh_config

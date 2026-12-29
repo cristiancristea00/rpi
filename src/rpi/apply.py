@@ -76,32 +76,32 @@ def _finish(connection: Connection, host: HostSettings) -> None:
     try:
         # The run may have created a key of a stronger type.
         record_host_keys(host, connection.run('cat /etc/ssh/ssh_host_*_key.pub\n'))
-        _report_bootloader(connection)
-        _report_restart(connection)
+        _report_bootloader(connection, host)
+        _report_restart(connection, host)
     except RemoteError:
         # pyinfra has failed for this one too, and has said why.
-        _LOGGER.warning('The host keys of %s were not updated', host.name)
+        _LOGGER.warning('The host keys of %s were not updated', host.label)
 
 
-def _report_bootloader(connection: Connection) -> None:
+def _report_bootloader(connection: Connection, host: HostSettings) -> None:
     # Not an error of the run, because the Raspberry Pi works with the order it has.
     match connection.run(shell(t'cat {BOOTLOADER_NOTE} 2> /dev/null || true\n')).strip():
         case Attempt.Newer:
             _LOGGER.warning(
                 '%s keeps its boot order until Alpine has a newer bootloader, because its own is newer; '
                 '"sudo rpi-eeprom-config --edit" in Raspberry Pi OS can change it sooner',
-                connection.host_name,
+                host.label,
             )
         case Attempt.Unreadable:
             _LOGGER.warning(
                 '%s keeps its boot order, because the settings of its bootloader cannot be read; if that is still so '
                 'after a restart, install a new one with the image "SD Card Boot" of Raspberry Pi Imager',
-                connection.host_name,
+                host.label,
             )
         case _:
             pass
 
 
-def _report_restart(connection: Connection) -> None:
+def _report_restart(connection: Connection, host: HostSettings) -> None:
     if connection.run(shell(t'[ ! -e {RESTART_MARKER} ] || echo yes\n')):
-        _LOGGER.warning('%s uses its new boot settings only after a restart: sudo reboot', connection.host_name)
+        _LOGGER.warning('%s uses its new boot settings only after a restart: sudo reboot', host.label)

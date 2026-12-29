@@ -31,7 +31,7 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
         CheckError: At least one check failed. The script has printed which.
     """
     connection: Final[Connection] = user_connection(settings, host)
-    _LOGGER.info('%s is connected with %s', host.name, connection.key_exchange())
+    _LOGGER.info('%s is connected with %s', host.label, connection.key_exchange())
 
     # A virtual machine has no such bootloader.
     has_boot_order: Final[bool] = host.board is Board.Virtual or has_wanted_order(
@@ -57,7 +57,7 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
             sudo_password=sudo_password,
         )
     except RemoteError as error:
-        message: Final[str] = f'{host.name} is not in the wanted state'
+        message: Final[str] = f'{host.label} is not in the wanted state'
         raise CheckError(message) from error
 
 

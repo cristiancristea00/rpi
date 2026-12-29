@@ -19,7 +19,7 @@ __all__ = ['configure_bootloader']
 
 _SCRIPT: Final[str] = '/usr/local/lib/rpi/write-bootloader'
 _PACKAGES: Final[frozendict[Board, str]] = frozendict(
-    {Board.Pi4: 'raspberrypi-eeprom-pi4', Board.Pi5: 'raspberrypi-eeprom-pi5'}
+    {Board.Rpi4: 'raspberrypi-eeprom-pi4', Board.Rpi5: 'raspberrypi-eeprom-pi5'}
 )
 # The package needs Python and takes about 80 MB, for something that happens once. Under a name of its own, it can be
 # removed again with everything that came with it.

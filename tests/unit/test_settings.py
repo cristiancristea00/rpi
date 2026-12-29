@@ -40,9 +40,9 @@ authorized_keys = ["{_KEY}"]
 [site]
 time_zone = "Europe/Bucharest"
 
-[hosts.pi4]
+[hosts.rpi4]
 address = "192.168.1.4"
-board = "pi4"
+board = "rpi4"
 disk = "/dev/sda"
 kernel_nights = "odd"
 """
@@ -50,16 +50,16 @@ _CURVE: Final[str] = 'curve = [{ temperature = 50, speed = 30 }, { temperature =
 
 
 def test_the_example_file_is_valid(settings: Settings) -> None:
-    assert [host.name for host in settings.hosts] == ['pi5', 'pi4']
-    assert settings.host('pi5').board is Board.Pi5
-    assert settings.host('pi5').boots_from_nvme
-    assert settings.host('pi4').kernel_nights is KernelNights.Odd
-    assert not settings.host('pi4').boots_from_nvme
+    assert [host.name for host in settings.hosts] == ['rpi5', 'rpi4']
+    assert settings.host('rpi5').board is Board.Rpi5
+    assert settings.host('rpi5').boots_from_nvme
+    assert settings.host('rpi4').kernel_nights is KernelNights.Odd
+    assert not settings.host('rpi4').boots_from_nvme
 
 
 def test_optional_settings_have_defaults() -> None:
     settings = parse_settings(_VALID)
-    host = settings.host('pi4')
+    host = settings.host('rpi4')
 
     assert settings.site.wifi is None
     assert settings.dotfiles is None
@@ -86,17 +86,17 @@ def test_paths_expand_the_home_directory() -> None:
         (f'"{_KEY}"', '', 'user.authorized_keys must hold at least one public key'),
         (_KEY, _KEY.replace(' alice', r'\nssh-rsa AAAA alice'), 'user.authorized_keys must be public keys'),
         ('Europe/Bucharest', 'Europe/Nowhere', 'site.time_zone must be a time zone'),
-        ('"pi4"\ndisk', '"pi3"\ndisk', "hosts.pi4.board must be one of 'pi4', 'pi5', 'virtual', not 'pi3'"),
-        ('/dev/sda', '/dev/sda1', 'hosts.pi4.disk must be a whole disk'),
-        ('/dev/sda', '/dev/nvme0n1', 'hosts.pi4.disk is an NVMe drive'),
-        ('"odd"', '"odd"\nwifi = true', 'hosts.pi4.wifi is on'),
-        ('"odd"', '"odd"\nwifi = 1', 'hosts.pi4.wifi must be a boolean'),
-        ('"odd"', '"odd"\nport = true', 'hosts.pi4.port must be a whole number'),
-        ('"odd"', '"odd"\nport = 0', 'hosts.pi4.port must be a port number, not 0'),
-        ('"odd"', '"odd"\ncontainer_ports = [80, 70000]', 'hosts.pi4.container_ports must be port numbers, not 70000'),
-        ('"odd"', '"odd"\ncontainer_ports = ["80"]', 'hosts.pi4.container_ports must hold only whole numbers'),
-        ('"odd"', '"odd"\nkernel_night = "even"', 'unknown settings: hosts.pi4.kernel_night'),
-        ('[hosts.pi4]', '[hosts.Pi_4]', "'Pi_4' is not a host name"),
+        ('"rpi4"\ndisk', '"rpi3"\ndisk', "hosts.rpi4.board must be one of 'rpi4', 'rpi5', 'virtual', not 'rpi3'"),
+        ('/dev/sda', '/dev/sda1', 'hosts.rpi4.disk must be a whole disk'),
+        ('/dev/sda', '/dev/nvme0n1', 'hosts.rpi4.disk is an NVMe drive'),
+        ('"odd"', '"odd"\nwifi = true', 'hosts.rpi4.wifi is on'),
+        ('"odd"', '"odd"\nwifi = 1', 'hosts.rpi4.wifi must be a boolean'),
+        ('"odd"', '"odd"\nport = true', 'hosts.rpi4.port must be a whole number'),
+        ('"odd"', '"odd"\nport = 0', 'hosts.rpi4.port must be a port number, not 0'),
+        ('"odd"', '"odd"\ncontainer_ports = [80, 70000]', 'hosts.rpi4.container_ports must be port numbers, not 70000'),
+        ('"odd"', '"odd"\ncontainer_ports = ["80"]', 'hosts.rpi4.container_ports must hold only whole numbers'),
+        ('"odd"', '"odd"\nkernel_night = "even"', 'unknown settings: hosts.rpi4.kernel_night'),
+        ('[hosts.rpi4]', '[hosts.Rpi_4]', "'Rpi_4' is not a host name"),
         ('[site]', '[site', 'not valid TOML'),
     ],
 )
@@ -108,8 +108,8 @@ def test_a_wrong_value_is_reported_by_name(old: str, new: str, message: str) -> 
 
 
 def test_an_unknown_host_lists_the_known_ones(settings: Settings) -> None:
-    with pytest.raises(SettingsError, match=r"no host called 'pi3'; hosts.toml has: pi5, pi4"):
-        settings.host('pi3')
+    with pytest.raises(SettingsError, match=r"no host called 'rpi3'; hosts.toml has: rpi5, rpi4"):
+        settings.host('rpi3')
 
 
 def test_a_missing_file_says_what_to_copy(tmp_path: Path) -> None:
@@ -142,80 +142,86 @@ def test_a_damaged_key_cannot_lock_the_user_out(key: str) -> None:
 @pytest.mark.parametrize(
     ('board', 'table', 'fan'),
     [
-        ('pi5', 'type = "connector"', ConnectorFan(curve=())),
+        ('rpi5', 'type = "connector"', ConnectorFan(curve=())),
         (
-            'pi5',
+            'rpi5',
             f'type = "connector"\n{_CURVE}',
             ConnectorFan(curve=(FanStep(temperature=50, speed=30), FanStep(temperature=60, speed=100))),
         ),
-        ('pi4', 'type = "switched"\npin = 14\ntemperature = 60', SwitchedFan(pin=14, temperature=60)),
-        ('pi5', 'type = "switched"\npin = 27\ntemperature = 80', SwitchedFan(pin=27, temperature=80)),
-        ('pi4', 'type = "pwm"\npin = 18', PwmFan(pin=18, curve=())),
-        ('pi4', 'type = "poe"\ntemperatures = [40, 45, 50, 55]', PoeFan(temperatures=(40, 45, 50, 55))),
+        ('rpi4', 'type = "switched"\npin = 14\ntemperature = 60', SwitchedFan(pin=14, temperature=60)),
+        ('rpi5', 'type = "switched"\npin = 27\ntemperature = 80', SwitchedFan(pin=27, temperature=80)),
+        ('rpi4', 'type = "pwm"\npin = 18', PwmFan(pin=18, curve=())),
+        ('rpi4', 'type = "poe"\ntemperatures = [40, 45, 50, 55]', PoeFan(temperatures=(40, 45, 50, 55))),
     ],
 )
 def test_every_kind_of_fan_is_understood(board: str, table: str, fan: Fan) -> None:
-    settings = parse_settings(f'{_VALID.replace('"pi4"', f'"{board}"')}[hosts.pi4.fan]\n{table}\n')
+    settings = parse_settings(f'{_VALID.replace('"rpi4"', f'"{board}"')}[hosts.rpi4.fan]\n{table}\n')
 
-    assert settings.host('pi4').fan == fan
+    assert settings.host('rpi4').fan == fan
 
 
 @pytest.mark.parametrize(
     ('board', 'table', 'message'),
     [
-        ('pi4', 'pin = 14', 'hosts.pi4.fan.type is missing'),
-        ('pi4', 'type = "usb"', "fan.type must be one of 'connector', 'switched', 'pwm', 'poe', not 'usb'"),
-        ('pi4', 'type = "connector"', "hosts.pi4.fan.type is 'connector', which needs the board 'pi5'"),
-        ('pi5', 'type = "pwm"\npin = 18', "hosts.pi4.fan.type is 'pwm', which needs the board 'pi4'"),
-        ('pi5', 'type = "poe"', "hosts.pi4.fan.type is 'poe', which needs the board 'pi4'"),
-        ('virtual', 'type = "switched"', "hosts.pi4.fan.type is 'switched', which needs the board 'pi4' or 'pi5'"),
-        ('pi4', 'type = "switched"\ntemperature = 60', 'hosts.pi4.fan.pin is missing'),
-        ('pi4', 'type = "switched"\npin = 1\ntemperature = 60', 'fan.pin must be a GPIO number from 2 to 27, not 1'),
-        ('pi4', 'type = "switched"\npin = 14\ntemperature = 81', 'fan.temperature must be degrees Celsius from 30 to'),
-        ('pi4', f'type = "switched"\npin = 14\ntemperature = 60\n{_CURVE}', 'unknown settings: hosts.pi4.fan.curve'),
-        ('pi4', 'type = "pwm"\npin = 14', 'hosts.pi4.fan.pin must be GPIO 12, 13, 18, or 19, not 14'),
-        ('pi4', 'type = "pwm"\npin = 18\ncurve = [50]', 'hosts.pi4.fan.curve must hold only tables'),
-        ('pi5', 'type = "connector"\ncurve = [{ speed = 30 }]', 'hosts.pi4.fan.curve[0].temperature is missing'),
+        ('rpi4', 'pin = 14', 'hosts.rpi4.fan.type is missing'),
+        ('rpi4', 'type = "usb"', "fan.type must be one of 'connector', 'switched', 'pwm', 'poe', not 'usb'"),
+        ('rpi4', 'type = "connector"', "hosts.rpi4.fan.type is 'connector', which needs the board 'rpi5'"),
+        ('rpi5', 'type = "pwm"\npin = 18', "hosts.rpi4.fan.type is 'pwm', which needs the board 'rpi4'"),
+        ('rpi5', 'type = "poe"', "hosts.rpi4.fan.type is 'poe', which needs the board 'rpi4'"),
+        ('virtual', 'type = "switched"', "hosts.rpi4.fan.type is 'switched', which needs the board 'rpi4' or 'rpi5'"),
+        ('rpi4', 'type = "switched"\ntemperature = 60', 'hosts.rpi4.fan.pin is missing'),
+        ('rpi4', 'type = "switched"\npin = 1\ntemperature = 60', 'fan.pin must be a GPIO number from 2 to 27, not 1'),
+        ('rpi4', 'type = "switched"\npin = 14\ntemperature = 81', 'fan.temperature must be degrees Celsius from 30 to'),
+        ('rpi4', f'type = "switched"\npin = 14\ntemperature = 60\n{_CURVE}', 'unknown settings: hosts.rpi4.fan.curve'),
+        ('rpi4', 'type = "pwm"\npin = 14', 'hosts.rpi4.fan.pin must be GPIO 12, 13, 18, or 19, not 14'),
+        ('rpi4', 'type = "pwm"\npin = 18\ncurve = [50]', 'hosts.rpi4.fan.curve must hold only tables'),
+        ('rpi5', 'type = "connector"\ncurve = [{ speed = 30 }]', 'hosts.rpi4.fan.curve[0].temperature is missing'),
         (
-            'pi5',
+            'rpi5',
             f'type = "connector"\n{_CURVE.replace("= 100", "= 101")}',
-            'hosts.pi4.fan.curve[1].speed must be a percentage from 1 to 100, not 101',
+            'hosts.rpi4.fan.curve[1].speed must be a percentage from 1 to 100, not 101',
         ),
         (
-            'pi5',
+            'rpi5',
             f'type = "connector"\n{_CURVE.replace("speed", "rpm")}',
-            'hosts.pi4.fan.curve[0].speed is missing',
+            'hosts.rpi4.fan.curve[0].speed is missing',
         ),
         (
-            'pi5',
+            'rpi5',
             f'type = "connector"\n{_CURVE.replace("= 60", "= 50")}',
-            'hosts.pi4.fan.curve must get hotter with each step',
+            'hosts.rpi4.fan.curve must get hotter with each step',
         ),
-        ('pi5', f'type = "connector"\n{_CURVE.replace("= 100", "= 20")}', 'and never slower'),
+        ('rpi5', f'type = "connector"\n{_CURVE.replace("= 100", "= 20")}', 'and never slower'),
         (
-            'pi5',
+            'rpi5',
             f'type = "connector"\ncurve = [{", ".join(f"{{ temperature = {4 + n}0, speed = 50 }}" for n in range(5))}]',
-            'hosts.pi4.fan.curve must have at most 4 steps',
+            'hosts.rpi4.fan.curve must have at most 4 steps',
         ),
-        ('pi4', 'type = "poe"\ntemperatures = [40, 45, 50]', 'fan.temperatures must hold 4 temperatures'),
-        ('pi4', 'type = "poe"\ntemperatures = [40, 45, 45, 50]', 'each higher than the one before'),
-        ('pi4', 'type = "poe"\ntemperatures = [40, 45, 50, 90]', 'fan.temperatures must be degrees Celsius from 30'),
+        ('rpi4', 'type = "poe"\ntemperatures = [40, 45, 50]', 'fan.temperatures must hold 4 temperatures'),
+        ('rpi4', 'type = "poe"\ntemperatures = [40, 45, 45, 50]', 'each higher than the one before'),
+        ('rpi4', 'type = "poe"\ntemperatures = [40, 45, 50, 90]', 'fan.temperatures must be degrees Celsius from 30'),
     ],
 )
 def test_a_fan_that_cannot_work_is_refused(board: str, table: str, message: str) -> None:
     with pytest.raises(SettingsError, match=re.escape(message)):
-        parse_settings(f'{_VALID.replace('"pi4"', f'"{board}"')}[hosts.pi4.fan]\n{table}\n')
+        parse_settings(f'{_VALID.replace('"rpi4"', f'"{board}"')}[hosts.rpi4.fan]\n{table}\n')
 
 
 def test_the_fans_in_the_example_file_are_valid() -> None:
     lines = _EXAMPLE.read_text().splitlines()
-    starts = [index for index, line in enumerate(lines) if re.fullmatch(r'# \[hosts\.pi[45]\.fan\]', line)]
+    starts = [index for index, line in enumerate(lines) if re.fullmatch(r'# \[hosts\.rpi[45]\.fan\]', line)]
 
     for start in starts:
         # Up to the empty line after the example.
         table = '\n'.join(line.removeprefix('# ') for line in lines[start : [*lines, ''].index('', start)])
-        board = 'pi5' if 'pi5' in lines[start] else 'pi4'
+        board = 'rpi5' if 'rpi5' in lines[start] else 'rpi4'
 
-        assert parse_settings(f'{_VALID.replace("pi4", board)}{table}\n').host(board).fan is not None
+        assert parse_settings(f'{_VALID.replace("rpi4", board)}{table}\n').host(board).fan is not None
 
     assert len(starts) == len(('connector', 'switched', 'pwm', 'poe'))
+
+
+def test_a_label_names_the_model() -> None:
+    settings: Final[Settings] = load_settings(_EXAMPLE)
+
+    assert [host.label for host in settings.hosts] == ['rpi5 (Raspberry Pi 5)', 'rpi4 (Raspberry Pi 4)']

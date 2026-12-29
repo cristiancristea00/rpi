@@ -49,7 +49,7 @@ def join_tailscale(settings: HostSettings) -> None:
 
     if not has_secret(item):
         _LOGGER.warning(
-            '%s does not join Tailscale, because the Keychain does not have %s', settings.name, item.description
+            '%s does not join Tailscale, because the Keychain does not have %s', settings.label, item.description
         )
         return
 

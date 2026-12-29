@@ -18,4 +18,4 @@ def fixture_settings() -> Settings:
 
 @pytest.fixture(name='host')
 def fixture_host(settings: Settings) -> HostSettings:
-    return settings.host('pi5')
+    return settings.host('rpi5')

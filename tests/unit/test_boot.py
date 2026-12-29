@@ -24,7 +24,7 @@ _INSTALLED: Final[str] = 'root=UUID=1234-abcd modules=sd-mod,usb-storage,ext4,nv
 
 
 def test_the_options_a_raspberry_pi_needs_are_added() -> None:
-    line = merge_kernel_options(_INSTALLED, kernel_options(Board.Pi5))
+    line = merge_kernel_options(_INSTALLED, kernel_options(Board.Rpi5))
     words = line.split()
 
     assert words[:3] == ['root=UUID=1234-abcd', 'modules=sd-mod,usb-storage,ext4,nvme', 'rootfstype=ext4']
@@ -34,9 +34,9 @@ def test_the_options_a_raspberry_pi_needs_are_added() -> None:
 
 
 def test_merging_again_changes_nothing() -> None:
-    once = merge_kernel_options(_INSTALLED, kernel_options(Board.Pi4))
+    once = merge_kernel_options(_INSTALLED, kernel_options(Board.Rpi4))
 
-    assert merge_kernel_options(once, kernel_options(Board.Pi4)) == once
+    assert merge_kernel_options(once, kernel_options(Board.Rpi4)) == once
 
 
 def test_a_changed_option_replaces_its_old_value() -> None:
@@ -46,17 +46,17 @@ def test_a_changed_option_replaces_its_old_value() -> None:
 
 
 def test_pcie_is_on_only_for_an_nvme_drive(settings: Settings) -> None:
-    assert 'dtparam=pciex1' in render_firmware_settings(settings.host('pi5')).splitlines()
-    assert 'dtparam=pciex1' not in render_firmware_settings(settings.host('pi4')).splitlines()
+    assert 'dtparam=pciex1' in render_firmware_settings(settings.host('rpi5')).splitlines()
+    assert 'dtparam=pciex1' not in render_firmware_settings(settings.host('rpi4')).splitlines()
 
 
 @pytest.mark.parametrize(
     ('name', 'fan', 'before', 'after'),
     [
-        ('pi4', None, [], []),
-        ('pi5', ConnectorFan(curve=()), ['dtparam=cooling_fan=on'], []),
+        ('rpi4', None, [], []),
+        ('rpi5', ConnectorFan(curve=()), ['dtparam=cooling_fan=on'], []),
         (
-            'pi5',
+            'rpi5',
             ConnectorFan(curve=(FanStep(temperature=50, speed=30), FanStep(temperature=70, speed=100))),
             [
                 'dtparam=cooling_fan=on',
@@ -72,12 +72,17 @@ def test_pcie_is_on_only_for_an_nvme_drive(settings: Settings) -> None:
             ],
             [],
         ),
-        ('pi4', SwitchedFan(pin=17, temperature=60), [], ['dtoverlay=gpio-fan,gpiopin=17,temp=60000']),
+        ('rpi4', SwitchedFan(pin=17, temperature=60), [], ['dtoverlay=gpio-fan,gpiopin=17,temp=60000']),
         # The serial port uses this pin.
-        ('pi4', SwitchedFan(pin=14, temperature=60), [], ['enable_uart=0', 'dtoverlay=gpio-fan,gpiopin=14,temp=60000']),
-        ('pi4', PwmFan(pin=18, curve=()), [], ['dtoverlay=pwm-fan,fan_gpio_18']),
         (
-            'pi4',
+            'rpi4',
+            SwitchedFan(pin=14, temperature=60),
+            [],
+            ['enable_uart=0', 'dtoverlay=gpio-fan,gpiopin=14,temp=60000'],
+        ),
+        ('rpi4', PwmFan(pin=18, curve=()), [], ['dtoverlay=pwm-fan,fan_gpio_18']),
+        (
+            'rpi4',
             PoeFan(temperatures=(40, 50, 60, 70)),
             [
                 f'dtparam=poe_fan_temp{level}={temperature}'
@@ -99,7 +104,7 @@ def test_a_fan_is_set_where_its_parameters_are_known(
 
 def test_the_curve_of_a_pwm_fan_follows_its_overlay(settings: Settings) -> None:
     fan = PwmFan(pin=12, curve=(FanStep(temperature=45, speed=40),))
-    lines = render_firmware_settings(copy.replace(settings.host('pi4'), fan=fan)).splitlines()
+    lines = render_firmware_settings(copy.replace(settings.host('rpi4'), fan=fan)).splitlines()
     start = lines.index('dtoverlay=pwm-fan,fan_gpio_12')
 
     assert lines[start + 1 : start + 3] == ['dtparam=fan_temp0=45000', 'dtparam=fan_temp0_speed=102']

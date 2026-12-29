@@ -33,7 +33,7 @@ __all__ = [
 _LAST: Final[re.Pattern[str]] = re.compile(r'[ef]', re.IGNORECASE)
 
 # What a Raspberry Pi 4 tries without the setting. Nothing says it for a Raspberry Pi 5.
-_DEFAULT_ORDER_PI4: Final[str] = '14'
+_DEFAULT_ORDER_RPI4: Final[str] = '14'
 
 # From the release notes in https://github.com/raspberrypi/rpi-eeprom.
 _FIRST_WITH_NVME: Final[date] = date(2023, 11, 20)
@@ -64,8 +64,8 @@ class _Drive(enum.StrEnum):
 # What a person connects by hand comes before what is built in, so that a card or a stick can always take over.
 _WANTED_ORDERS: Final[frozendict[Board, str]] = frozendict(
     {
-        Board.Pi4: f'{_Drive.SdCard}{_Drive.Usb}',
-        Board.Pi5: f'{_Drive.SdCard}{_Drive.Usb}{_Drive.Nvme}',
+        Board.Rpi4: f'{_Drive.SdCard}{_Drive.Usb}',
+        Board.Rpi5: f'{_Drive.SdCard}{_Drive.Usb}{_Drive.Nvme}',
     }
 )
 # BOOT_ORDER has room for eight digits, and the last one starts the search again.
@@ -163,7 +163,7 @@ def judge_drive(
     drive: Final[_Drive] = _drive_of(disk)
     # Looked at even if the system was started from the drive, because after a warm restart, the bootloader starts from
     # USB with a weak supply too.
-    supply: Final[Judgement | None] = _judge_supply(bootloader) if drive is _Drive.Usb and board is Board.Pi5 else None
+    supply: Final[Judgement | None] = _judge_supply(bootloader) if drive is _Drive.Usb and board is Board.Rpi5 else None
 
     if started_from_it:
         return supply or fine
@@ -262,7 +262,7 @@ def _judge_age(drive: _Drive, *, board: Board, bootloader: Bootloader, sector_by
             explanation=f'on USB, it needs a drive with sectors of 512 bytes, not {sector_bytes}',
         )
 
-    if drive is _Drive.Usb and board is Board.Pi4 and bootloader.has_usb_support is False:
+    if drive is _Drive.Usb and board is Board.Rpi4 and bootloader.has_usb_support is False:
         problem = 'USB'
     elif drive is _Drive.Nvme and bootloader.built is not None:
         if bootloader.built < _FIRST_WITH_NVME:
@@ -336,7 +336,7 @@ def _boot_order(configuration: str, board: Board) -> str | None:
     # The default holds only if the settings could be read and do not have it in a section for a special case.
     is_default: Final[bool] = bool(configuration) and 'BOOT_ORDER' not in configuration
 
-    return _DEFAULT_ORDER_PI4 if is_default and board is Board.Pi4 else None
+    return _DEFAULT_ORDER_RPI4 if is_default and board is Board.Rpi4 else None
 
 
 def _drive_of(disk: str) -> _Drive:

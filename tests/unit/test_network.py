@@ -16,7 +16,7 @@ _WIFI: Final[WifiSettings] = WifiSettings(ssid='Café "5G"', country='RO', wpa3_
 
 def test_the_cable_is_preferred_over_wifi(host: HostSettings) -> None:
     interfaces = render_interfaces(host, with_wifi=True)
-    metrics = dict(re.findall(r'iface (\w+) inet dhcp\n    dhcp-hostname pi5\n    metric (\d+)\n', interfaces))
+    metrics = dict(re.findall(r'iface (\w+) inet dhcp\n    dhcp-hostname rpi5\n    metric (\d+)\n', interfaces))
 
     assert int(metrics['eth0']) < int(metrics['wlan0'])
 

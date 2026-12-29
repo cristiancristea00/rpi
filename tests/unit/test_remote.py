@@ -16,7 +16,7 @@ from rpi.remote import Connection, RemoteError, render_ssh_configuration
 @pytest.fixture(name='connection')
 def fixture_connection(tmp_path: Path) -> Connection:
     return Connection(
-        host_name='pi5',
+        host_name='rpi5',
         user='alice',
         address='127.0.0.1',
         port=1,
@@ -63,7 +63,7 @@ def test_only_recorded_host_keys_are_asked_for(connection: Connection, supported
     assert connection.options()['HostKeyAlgorithms'] == 'ssh-mldsa87-p384,ssh-mldsa44-ed25519,ssh-ed25519'
 
     # The Mac and the Raspberry Pi may both support a stronger type before its key is recorded.
-    connection.known_hosts.write_text('pi5 ssh-mldsa44-ed25519 AAAA\npi5 ssh-ed25519 AAAA\n')
+    connection.known_hosts.write_text('rpi5 ssh-mldsa44-ed25519 AAAA\nrpi5 ssh-ed25519 AAAA\n')
 
     assert connection.options()['HostKeyAlgorithms'] == 'ssh-mldsa44-ed25519,ssh-ed25519'
 
@@ -73,11 +73,11 @@ def test_the_address_of_the_tool_wins_over_the_configuration_of_the_user(
 ) -> None:
     file = tmp_path / 'ssh_config'
     file.write_text(render_ssh_configuration([connection]))
-    moved = copy.replace(connection, address='pi5')
+    moved = copy.replace(connection, address='rpi5')
     ssh, *arguments = moved.command('true')
     result = subprocess.run([ssh, '-G', '-F', str(file), *arguments], capture_output=True, check=True, text=True)
 
-    assert 'hostname pi5\n' in result.stdout
+    assert 'hostname rpi5\n' in result.stdout
 
 
 def test_a_path_may_have_any_character(connection: Connection, tmp_path: Path) -> None:
@@ -93,14 +93,14 @@ def test_a_path_may_have_any_character(connection: Connection, tmp_path: Path) -
 
 
 def test_the_ssh_configuration_is_one_that_ssh_understands(connection: Connection, tmp_path: Path) -> None:
-    connection.known_hosts.write_text('pi5 ssh-ed25519 AAAA\n')
+    connection.known_hosts.write_text('rpi5 ssh-ed25519 AAAA\n')
     file = tmp_path / 'ssh_config'
     file.write_text(render_ssh_configuration([connection]))
-    result = subprocess.run(['ssh', '-G', '-F', str(file), 'pi5'], capture_output=True, check=True, text=True)
+    result = subprocess.run(['ssh', '-G', '-F', str(file), 'rpi5'], capture_output=True, check=True, text=True)
     settings = dict(line.split(' ', maxsplit=1) for line in result.stdout.splitlines() if ' ' in line)
 
     assert settings['hostname'] == '127.0.0.1'
-    assert settings['hostkeyalias'] == 'pi5'
+    assert settings['hostkeyalias'] == 'rpi5'
     assert settings['hostkeyalgorithms'] == 'ssh-ed25519'
     assert settings['userknownhostsfile'] == str(connection.known_hosts)
 

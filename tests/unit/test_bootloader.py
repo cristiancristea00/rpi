@@ -29,7 +29,7 @@ _BOOTLOADER: Final[Bootloader] = Bootloader(
 
 
 def _judge(
-    disk: str, board: Board = Board.Pi5, *, sector_bytes: int = 512, started_from_it: bool = False, **changes: object
+    disk: str, board: Board = Board.Rpi5, *, sector_bytes: int = 512, started_from_it: bool = False, **changes: object
 ) -> Verdict:
     return judge_drive(
         disk,
@@ -65,7 +65,7 @@ def test_a_raspberry_pi_that_reports_nothing_is_not_refused() -> None:
         )
     )
 
-    for board, disk in ((Board.Pi4, '/dev/sda'), (Board.Pi5, '/dev/sda'), (Board.Pi5, '/dev/nvme0n1')):
+    for board, disk in ((Board.Rpi4, '/dev/sda'), (Board.Rpi5, '/dev/sda'), (Board.Rpi5, '/dev/nvme0n1')):
         judgement = judge_drive(disk, board=board, bootloader=nothing, sector_bytes=512, started_from_it=False)
 
         assert judgement.verdict is Verdict.Unknown
@@ -104,22 +104,22 @@ def test_an_old_bootloader_is_refused() -> None:
     assert _judge('/dev/nvme0n1', built=date(2023, 10, 30)) is Verdict.Impossible
     assert _judge('/dev/nvme0n1', built=date(2024, 1, 1), sector_bytes=4096) is Verdict.Impossible
     assert _judge('/dev/nvme0n1', sector_bytes=4096) is Verdict.Fine
-    assert _judge('/dev/sda', Board.Pi4, has_usb_support=False) is Verdict.Impossible
+    assert _judge('/dev/sda', Board.Rpi4, has_usb_support=False) is Verdict.Impossible
     assert _judge('/dev/sda', sector_bytes=4096) is Verdict.Impossible
 
 
 def test_a_raspberry_pi_4_has_a_default_order() -> None:
-    assert _judge('/dev/sda', Board.Pi4, configuration='[all]\nBOOT_UART=0\n') is Verdict.Fine
+    assert _judge('/dev/sda', Board.Rpi4, configuration='[all]\nBOOT_UART=0\n') is Verdict.Fine
 
 
 @pytest.mark.parametrize('started_from_it', [True, False])
 def test_usb_needs_a_strong_supply(started_from_it: bool) -> None:
     assert _judge('/dev/sda', supply_milliamperes=3000, started_from_it=started_from_it) is Verdict.Impossible
     # The Raspberry Pi 4 does not measure it, and needs less.
-    assert _judge('/dev/sda', Board.Pi4, supply_milliamperes=None) is Verdict.Fine
+    assert _judge('/dev/sda', Board.Rpi4, supply_milliamperes=None) is Verdict.Fine
 
 
-@pytest.mark.parametrize(('board', 'disk'), [(Board.Pi4, '/dev/sda'), (Board.Pi5, '/dev/nvme0n1')])
+@pytest.mark.parametrize(('board', 'disk'), [(Board.Rpi4, '/dev/sda'), (Board.Rpi5, '/dev/nvme0n1')])
 def test_the_recommended_image_does_not_put_the_sd_card_last(board: Board, disk: str) -> None:
     bootloader = dataclasses.replace(_BOOTLOADER, configuration='BOOT_ORDER=0xf1\nPCIE_PROBE=1\n')
     judgement = judge_drive(disk, board=board, bootloader=bootloader, sector_bytes=512, started_from_it=False)
@@ -131,25 +131,25 @@ def test_the_recommended_image_does_not_put_the_sd_card_last(board: Board, disk:
 @pytest.mark.parametrize(
     ('board', 'configuration', 'expected'),
     [
-        (Board.Pi5, 'BOOT_ORDER=0xf641', True),
+        (Board.Rpi5, 'BOOT_ORDER=0xf641', True),
         # What a Raspberry Pi 5 comes with.
-        (Board.Pi5, 'BOOT_ORDER=0xf461', False),
-        (Board.Pi5, 'BOOT_ORDER=0xf41', False),
+        (Board.Rpi5, 'BOOT_ORDER=0xf461', False),
+        (Board.Rpi5, 'BOOT_ORDER=0xf41', False),
         # The network comes after the drives here, and before them in the next one.
-        (Board.Pi5, 'BOOT_ORDER=0xf2641', True),
-        (Board.Pi5, 'BOOT_ORDER=0xf6412', False),
+        (Board.Rpi5, 'BOOT_ORDER=0xf2641', True),
+        (Board.Rpi5, 'BOOT_ORDER=0xf6412', False),
         # Nothing says what a Raspberry Pi 5 does without the setting.
-        (Board.Pi5, 'PCIE_PROBE=1', False),
-        (Board.Pi5, '[gpio4=0]\nBOOT_ORDER=0xf641', False),
-        (Board.Pi5, 'BOOT_ORDER=0xf641\n[gpio4=0]\nBOOT_ORDER=0xf6', True),
+        (Board.Rpi5, 'PCIE_PROBE=1', False),
+        (Board.Rpi5, '[gpio4=0]\nBOOT_ORDER=0xf641', False),
+        (Board.Rpi5, 'BOOT_ORDER=0xf641\n[gpio4=0]\nBOOT_ORDER=0xf6', True),
         # The last one counts.
-        (Board.Pi5, 'BOOT_ORDER=0xf641\n[gpio4=0]\n[all]\nBOOT_ORDER=0xf461', False),
-        (Board.Pi4, 'BOOT_UART=0', True),
-        (Board.Pi4, 'BOOT_ORDER=0xf41', True),
-        (Board.Pi4, 'BOOT_ORDER=0xf14', False),
+        (Board.Rpi5, 'BOOT_ORDER=0xf641\n[gpio4=0]\n[all]\nBOOT_ORDER=0xf461', False),
+        (Board.Rpi4, 'BOOT_UART=0', True),
+        (Board.Rpi4, 'BOOT_ORDER=0xf41', True),
+        (Board.Rpi4, 'BOOT_ORDER=0xf14', False),
         # What a Compute Module 4 comes with.
-        (Board.Pi4, 'BOOT_ORDER=0xf25641', True),
-        (Board.Pi4, 'BOOT_ORDER=0xf412', False),
+        (Board.Rpi4, 'BOOT_ORDER=0xf25641', True),
+        (Board.Rpi4, 'BOOT_ORDER=0xf412', False),
     ],
 )
 def test_the_wanted_order_is_recognised(board: Board, configuration: str, expected: bool) -> None:
@@ -159,20 +159,20 @@ def test_the_wanted_order_is_recognised(board: Board, configuration: str, expect
 @pytest.mark.parametrize(
     ('board', 'old', 'new'),
     [
-        (Board.Pi5, 'BOOT_ORDER=0xf461\n', 'BOOT_ORDER=0xf641\n'),
-        (Board.Pi5, 'BOOT_ORDER=0xf2461', 'BOOT_ORDER=0xf2641\n'),
-        (Board.Pi5, 'BOOT_ORDER=0xf2612\n', 'BOOT_ORDER=0xf2641\n'),
+        (Board.Rpi5, 'BOOT_ORDER=0xf461\n', 'BOOT_ORDER=0xf641\n'),
+        (Board.Rpi5, 'BOOT_ORDER=0xf2461', 'BOOT_ORDER=0xf2641\n'),
+        (Board.Rpi5, 'BOOT_ORDER=0xf2612\n', 'BOOT_ORDER=0xf2641\n'),
         # No more than eight digits, whatever was there.
-        (Board.Pi5, 'BOOT_ORDER=0x75327532\n', 'BOOT_ORDER=0xf7532641\n'),
-        (Board.Pi4, 'BOOT_ORDER=0xf412\n', 'BOOT_ORDER=0xf241\n'),
+        (Board.Rpi5, 'BOOT_ORDER=0x75327532\n', 'BOOT_ORDER=0xf7532641\n'),
+        (Board.Rpi4, 'BOOT_ORDER=0xf412\n', 'BOOT_ORDER=0xf241\n'),
         (
-            Board.Pi5,
+            Board.Rpi5,
             '[all]\nBOOT_UART=1\nBOOT_ORDER=0xf461\nPCIE_PROBE=1\n',
             'BOOT_ORDER=0xf641\n[all]\nBOOT_UART=1\nPCIE_PROBE=1\n',
         ),
-        (Board.Pi5, '# Mine\n\nPCIE_PROBE=1\n', 'BOOT_ORDER=0xf641\n# Mine\n\nPCIE_PROBE=1\n'),
+        (Board.Rpi5, '# Mine\n\nPCIE_PROBE=1\n', 'BOOT_ORDER=0xf641\n# Mine\n\nPCIE_PROBE=1\n'),
         (
-            Board.Pi5,
+            Board.Rpi5,
             'BOOT_ORDER=0xf1\n[gpio4=0]\nBOOT_ORDER=0xf6\n[all]\nBOOT_ORDER=0xf461\n',
             'BOOT_ORDER=0xf641\n[gpio4=0]\nBOOT_ORDER=0xf6\n[all]\n',
         ),
@@ -203,6 +203,6 @@ def test_only_the_order_changes(board: Board, old: str, new: str) -> None:
 def test_the_bootloader_is_written_only_if_needed(
     configuration: str, waits_for_restart: bool, has_leftovers: bool, expected: Change
 ) -> None:
-    change = plan_change(configuration, Board.Pi5, waits_for_restart=waits_for_restart, has_leftovers=has_leftovers)
+    change = plan_change(configuration, Board.Rpi5, waits_for_restart=waits_for_restart, has_leftovers=has_leftovers)
 
     assert change is expected
