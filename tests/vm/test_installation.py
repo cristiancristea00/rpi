@@ -12,7 +12,7 @@ import sys
 import pytest
 
 from rpi.boot import render_firmware_settings
-from rpi.bootloader import set_wanted_order
+from rpi.bootloader import set_wanted_settings
 from rpi.quoting import shell
 from rpi.remote import RemoteError
 from rpi.settings import (
@@ -101,11 +101,11 @@ def test_nothing_of_the_installer_is_left(installation: Installation) -> None:
 @pytest.mark.parametrize(
     ('board', 'chip', 'revision'), [(Board.Rpi4, 'bcm2711', '00c03114'), (Board.Rpi5, 'bcm2712', '00d04170')]
 )
-def test_the_tools_of_alpine_accept_the_boot_order(
+def test_the_tools_of_alpine_accept_the_settings(
     installation: Installation, board: Board, chip: str, revision: str
 ) -> None:
     # Everything is real but the chip and the board, whose files the tools find in another place.
-    configuration = set_wanted_order('[all]\nBOOT_UART=1\nBOOT_ORDER=0xf1\nPCIE_PROBE=1\n', board)
+    configuration = set_wanted_settings('[all]\nBOOT_UART=1\nBOOT_ORDER=0xf1\nPCIE_PROBE=1\n', board)
     files = resources.files('rpi') / 'deploy/files/usr/local/lib/rpi'
     # Alpine names the packages with a shorter name of the board.
     package = f'raspberrypi-eeprom-{board.removeprefix("r")}'
@@ -180,7 +180,7 @@ def test_a_bootloader_without_a_date_is_not_written(installation: Installation) 
     assert output.split() == ['bin', 'image']
 
 
-def test_the_boot_order_is_written_once(installation: Installation, tmp_path: Path) -> None:
+def test_the_bootloader_is_written_once(installation: Installation, tmp_path: Path) -> None:
     # What `rpi apply` does on a Raspberry Pi 5, whose identity and old settings the programs find in /root.
     installation.root_shell(r"""
         set -eu
@@ -238,7 +238,7 @@ configure_bootloader(copy.replace(host.data.host_settings, board=Board.Rpi5))
         '/run/rpi-restart-required',
     ]
     written = installation.root_shell('strings /boot/pieeprom.upd | grep -A 3 ^BOOT_ORDER=0xf641')
-    assert written.splitlines()[:3] == ['BOOT_ORDER=0xf641', '[all]', 'PCIE_PROBE=1']
+    assert written.splitlines()[:4] == ['BOOT_ORDER=0xf641', 'POWER_OFF_ON_HALT=1', '[all]', 'PCIE_PROBE=1']
     # The tools do not stay.
     assert not installation.root_shell('command -v python3 || true')
 
@@ -248,7 +248,7 @@ configure_bootloader(copy.replace(host.data.host_settings, board=Board.Rpi5))
     installation.root_shell("""
         rm /run/rpi-bootloader /run/rpi-restart-required
         mv /boot/recovery.bin /boot/RECOVERY.000
-        sed -i s/0xf461/0xf641/ /root/settings
+        sed -i 's/0xf461/0xf641/; $ a POWER_OFF_ON_HALT=1' /root/settings
     """)
 
     assert 'Remove what the change of the bootloader has left' in apply()

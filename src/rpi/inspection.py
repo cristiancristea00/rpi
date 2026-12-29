@@ -7,7 +7,7 @@ from typing import Final, final
 import logging
 
 from rpi.boot import kernel_options
-from rpi.bootloader import describe_order, has_wanted_order
+from rpi.bootloader import cuts_power, describe_order, has_wanted_order
 from rpi.errors import RpiError
 from rpi.installer import user_connection
 from rpi.remote import Connection, RemoteError, load_script, log_variables
@@ -54,6 +54,7 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
                 **log_variables('check'),
                 'board': host.board,
                 'boot_order': describe_order(bootloader),
+                'cuts_power': 'yes' if cuts_power(bootloader, host.board) else 'no',
                 'has_boot_order': (
                     'yes' if host.board is Board.Virtual or has_wanted_order(bootloader, host.board) else 'no'
                 ),

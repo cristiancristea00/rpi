@@ -1,6 +1,6 @@
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Judges whether the bootloader of a Raspberry Pi can start from a drive, and decides on the order of the drives.
+"""Judges whether the bootloader of a Raspberry Pi can start from a drive, and decides on its settings.
 
 The bootloader is in a chip on the board and has settings of its own. Linux sees drives that it cannot start from, so an
 installation could end with a Raspberry Pi that stays silent.
@@ -23,10 +23,11 @@ __all__ = [
     'Change',
     'Judgement',
     'Verdict',
+    'cuts_power',
     'has_wanted_order',
     'judge_drive',
     'plan_change',
-    'set_wanted_order',
+    'set_wanted_settings',
 ]
 
 # Whatever follows these digits in BOOT_ORDER is never tried: stop, and start again from the right.
@@ -70,6 +71,10 @@ _WANTED_ORDERS: Final[frozendict[Board, str]] = frozendict(
 )
 # BOOT_ORDER has room for eight digits, and the last one starts the search again.
 _MOST_MODES: Final[int] = 7
+
+# With the value 1, a Raspberry Pi 5 uses almost no power after a shutdown, and its button still starts it. A Raspberry
+# Pi 4 would need another setting for that as well, with which only a jumper could start it.
+_POWER_SETTING: Final[str] = 'POWER_OFF_ON_HALT'
 
 
 @final
@@ -192,30 +197,44 @@ def has_wanted_order(configuration: str, board: Board) -> bool:
     return (_boot_order(configuration, board) or '').startswith(_WANTED_ORDERS[board])
 
 
-def set_wanted_order(configuration: str, board: Board) -> str:
-    """Return `configuration` with the order that `has_wanted_order` asks for, and otherwise unchanged.
+def cuts_power(configuration: str, board: Board) -> bool:
+    """Return whether the bootloader cuts the power of `board` after a shutdown, or `board` cannot do that.
 
-    Other ways to start, such as the network, come after the drives. An order that depends on a condition stays.
+    Args:
+        configuration: The settings of the bootloader, one on each line.
+        board: The board, which must be a real one.
+    """
+    return board is not Board.Rpi5 or _find_setting(configuration, _POWER_SETTING) == '1'
+
+
+def set_wanted_settings(configuration: str, board: Board) -> str:
+    """Return `configuration` with what `has_wanted_order` and `cuts_power` ask for, and otherwise unchanged.
+
+    Other ways to start, such as the network, come after the drives. A setting that depends on a condition stays.
     """
     wanted: Final[str] = _WANTED_ORDERS[board]
     # A dictionary keeps each of them once, and in their order.
     others: Final[str] = ''.join(
         dict.fromkeys(mode for mode in _boot_order(configuration, board) or '' if mode not in wanted)
     )
-    order: Final[str] = f'BOOT_ORDER=0xf{(wanted + others)[:_MOST_MODES][::-1]}'
+    settings: Final[dict[str, str]] = {'BOOT_ORDER': f'0xf{(wanted + others)[:_MOST_MODES][::-1]}'}
+
+    if board is Board.Rpi5:
+        settings[_POWER_SETTING] = '1'
+
     lines: Final[list[str]] = configuration.splitlines()
     kept: Final[list[str]] = [
         line
         for line, setting in zip(lines, _read_settings(lines), strict=True)
-        if setting is None or setting['name'] != 'BOOT_ORDER'
+        if setting is None or setting['name'] not in settings
     ]
 
-    # At the start, it holds always, and an order for a special case still comes after it.
-    return ''.join(f'{line}\n' for line in (order, *kept))
+    # At the start, they hold always, and those for a special case still come after them.
+    return ''.join(f'{line}\n' for line in (*(f'{name}={value}' for name, value in settings.items()), *kept))
 
 
 def plan_change(configuration: str, board: Board, *, waits_for_restart: bool, has_leftovers: bool) -> Change:
-    """Return what to do so that the bootloader of `board` gets the wanted order.
+    """Return what to do so that the bootloader of `board` gets the wanted settings.
 
     Args:
         configuration: The settings with which the bootloader was started, or an empty text if they cannot be read.
@@ -223,7 +242,7 @@ def plan_change(configuration: str, board: Board, *, waits_for_restart: bool, ha
         waits_for_restart: Whether an earlier run has done what it can do before the next restart.
         has_leftovers: Whether an earlier run has left something on the drive that is of no use after the restart.
     """
-    if configuration and has_wanted_order(configuration, board):
+    if configuration and has_wanted_order(configuration, board) and cuts_power(configuration, board):
         return Change.CleanUp if has_leftovers else Change.Nothing
 
     if waits_for_restart:

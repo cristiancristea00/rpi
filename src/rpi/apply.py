@@ -171,18 +171,18 @@ def _report_tailscale(connection: Connection, host: HostSettings) -> None:
 
 
 def _report_bootloader(connection: Connection, host: HostSettings) -> None:
-    # Not an error of the run, because the Raspberry Pi works with the order it has.
+    # Not an error of the run, because the Raspberry Pi works with the settings it has.
     match connection.run(shell(t'cat {BOOTLOADER_NOTE} 2> /dev/null || true\n')).strip():
         case Attempt.Newer:
             _LOGGER.warning(
-                '%s keeps its boot order until Alpine has a newer bootloader, because its own is newer; '
-                '"sudo rpi-eeprom-config --edit" in Raspberry Pi OS can change it sooner',
+                '%s keeps the settings of its bootloader until Alpine has a newer one, because its own is newer; '
+                '"sudo rpi-eeprom-config --edit" in Raspberry Pi OS can change them sooner',
                 host.label,
             )
         case Attempt.Unreadable:
             _LOGGER.warning(
-                '%s keeps its boot order, because the settings of its bootloader cannot be read; if that is still so '
-                'after a restart, install a new one with the image "SD Card Boot" of Raspberry Pi Imager',
+                '%s keeps the settings of its bootloader, because they cannot be read; if that is still so after a '
+                'restart, install a new one with the image "SD Card Boot" of Raspberry Pi Imager',
                 host.label,
             )
         case _:

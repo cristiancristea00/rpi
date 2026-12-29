@@ -1,6 +1,6 @@
 # Copyright (C) 2026 Cristian Cristea
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The bootloader in the chip of a Raspberry Pi, which decides from which drive it starts."""
+"""The bootloader in the chip of a Raspberry Pi, which decides from which drive it starts, and cuts the power."""
 
 from typing import Final
 
@@ -8,7 +8,7 @@ from pyinfra.api import deploy
 from pyinfra.operations import server
 
 from rpi.apply import BOOTLOADER_NOTE, RESTART_MARKER
-from rpi.bootloader import Attempt, Change, plan_change, set_wanted_order
+from rpi.bootloader import Attempt, Change, plan_change, set_wanted_settings
 from rpi.deploy.common import DOWNLOAD_ATTEMPTS, install_file, read
 from rpi.quoting import shell
 from rpi.remote import load_script
@@ -34,7 +34,7 @@ _FIND_UPDATE_FILES: Final[str] = (
 
 @deploy('Bootloader')
 def configure_bootloader(settings: HostSettings) -> None:
-    """Make the bootloader try SD, USB, and NVMe in this order from the next restart on."""
+    """Make the bootloader try SD, USB, and NVMe in this order, and cut the power, from the next restart on."""
     if settings.board is Board.Virtual:
         return
 
@@ -72,7 +72,7 @@ def configure_bootloader(settings: HostSettings) -> None:
                 commands=[
                     shell(t'{_SCRIPT} {BOOTLOADER_NOTE} {RESTART_MARKER}; status=$?; apk del {_TOOLS}; exit $status')
                 ],
-                _stdin=set_wanted_order(configuration, settings.board).splitlines(),
+                _stdin=set_wanted_settings(configuration, settings.board).splitlines(),
             )
         case Change.Impossible:
             server.shell(

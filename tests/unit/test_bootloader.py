@@ -11,10 +11,11 @@ from rpi.bootloader import (
     Bootloader,
     Change,
     Verdict,
+    cuts_power,
     has_wanted_order,
     judge_drive,
     plan_change,
-    set_wanted_order,
+    set_wanted_settings,
 )
 from rpi.settings import Board
 
@@ -157,31 +158,54 @@ def test_the_wanted_order_is_recognised(board: Board, configuration: str, expect
 
 
 @pytest.mark.parametrize(
+    ('board', 'configuration', 'expected'),
+    [
+        (Board.Rpi5, 'POWER_OFF_ON_HALT=1', True),
+        (Board.Rpi5, 'POWER_OFF_ON_HALT=0', False),
+        # The default of a Raspberry Pi 5.
+        (Board.Rpi5, 'BOOT_ORDER=0xf641', False),
+        (Board.Rpi5, '[gpio4=0]\nPOWER_OFF_ON_HALT=1', False),
+        (Board.Rpi4, 'BOOT_ORDER=0xf41', True),
+    ],
+)
+def test_the_setting_for_the_power_is_recognised(board: Board, configuration: str, expected: bool) -> None:
+    assert cuts_power(configuration, board) is expected
+
+
+@pytest.mark.parametrize(
     ('board', 'old', 'new'),
     [
-        (Board.Rpi5, 'BOOT_ORDER=0xf461\n', 'BOOT_ORDER=0xf641\n'),
-        (Board.Rpi5, 'BOOT_ORDER=0xf2461', 'BOOT_ORDER=0xf2641\n'),
-        (Board.Rpi5, 'BOOT_ORDER=0xf2612\n', 'BOOT_ORDER=0xf2641\n'),
+        (Board.Rpi5, 'BOOT_ORDER=0xf461\n', 'BOOT_ORDER=0xf641\nPOWER_OFF_ON_HALT=1\n'),
+        (Board.Rpi5, 'BOOT_ORDER=0xf2461', 'BOOT_ORDER=0xf2641\nPOWER_OFF_ON_HALT=1\n'),
+        (Board.Rpi5, 'BOOT_ORDER=0xf2612\n', 'BOOT_ORDER=0xf2641\nPOWER_OFF_ON_HALT=1\n'),
         # No more than eight digits, whatever was there.
-        (Board.Rpi5, 'BOOT_ORDER=0x75327532\n', 'BOOT_ORDER=0xf7532641\n'),
+        (Board.Rpi5, 'BOOT_ORDER=0x75327532\n', 'BOOT_ORDER=0xf7532641\nPOWER_OFF_ON_HALT=1\n'),
         (Board.Rpi4, 'BOOT_ORDER=0xf412\n', 'BOOT_ORDER=0xf241\n'),
         (
             Board.Rpi5,
             '[all]\nBOOT_UART=1\nBOOT_ORDER=0xf461\nPCIE_PROBE=1\n',
-            'BOOT_ORDER=0xf641\n[all]\nBOOT_UART=1\nPCIE_PROBE=1\n',
+            'BOOT_ORDER=0xf641\nPOWER_OFF_ON_HALT=1\n[all]\nBOOT_UART=1\nPCIE_PROBE=1\n',
         ),
-        (Board.Rpi5, '# Mine\n\nPCIE_PROBE=1\n', 'BOOT_ORDER=0xf641\n# Mine\n\nPCIE_PROBE=1\n'),
+        (Board.Rpi5, '# Mine\n\nPCIE_PROBE=1\n', 'BOOT_ORDER=0xf641\nPOWER_OFF_ON_HALT=1\n# Mine\n\nPCIE_PROBE=1\n'),
         (
             Board.Rpi5,
             'BOOT_ORDER=0xf1\n[gpio4=0]\nBOOT_ORDER=0xf6\n[all]\nBOOT_ORDER=0xf461\n',
-            'BOOT_ORDER=0xf641\n[gpio4=0]\nBOOT_ORDER=0xf6\n[all]\n',
+            'BOOT_ORDER=0xf641\nPOWER_OFF_ON_HALT=1\n[gpio4=0]\nBOOT_ORDER=0xf6\n[all]\n',
         ),
+        (
+            Board.Rpi5,
+            'POWER_OFF_ON_HALT=0\n[gpio4=0]\nPOWER_OFF_ON_HALT=0\n',
+            'BOOT_ORDER=0xf641\nPOWER_OFF_ON_HALT=1\n[gpio4=0]\nPOWER_OFF_ON_HALT=0\n',
+        ),
+        # There, only a jumper could start it again.
+        (Board.Rpi4, 'POWER_OFF_ON_HALT=0\n', 'BOOT_ORDER=0xf41\nPOWER_OFF_ON_HALT=0\n'),
     ],
 )
-def test_only_the_order_changes(board: Board, old: str, new: str) -> None:
-    assert set_wanted_order(old, board) == new
+def test_only_the_wanted_settings_change(board: Board, old: str, new: str) -> None:
+    assert set_wanted_settings(old, board) == new
     assert has_wanted_order(new, board)
-    assert set_wanted_order(new, board) == new
+    assert cuts_power(new, board)
+    assert set_wanted_settings(new, board) == new
 
 
 @pytest.mark.parametrize(
@@ -192,9 +216,10 @@ def test_only_the_order_changes(board: Board, old: str, new: str) -> None:
         ('BOOT_ORDER=0xf461', False, True, Change.Write),
         # The chip was written, but the running bootloader is still the old one.
         ('BOOT_ORDER=0xf461', True, True, Change.Nothing),
-        ('BOOT_ORDER=0xf641', False, True, Change.CleanUp),
-        ('BOOT_ORDER=0xf641', False, False, Change.Nothing),
-        # Without the old settings, the new ones would lack all but the order.
+        ('BOOT_ORDER=0xf641', False, False, Change.Write),
+        ('BOOT_ORDER=0xf641\nPOWER_OFF_ON_HALT=1', False, True, Change.CleanUp),
+        ('BOOT_ORDER=0xf641\n[all]\nBOOT_UART=1\nPOWER_OFF_ON_HALT=1\n', False, False, Change.Nothing),
+        # Without the old settings, the new ones would lack all but the wanted ones.
         ('', False, False, Change.Impossible),
         # This was noted already.
         ('', True, True, Change.Nothing),

@@ -143,7 +143,7 @@ def test_a_wrong_place_in_tailscale_is_reported(
 @pytest.mark.parametrize(
     ('note', 'is_reported'), [('newer\n', True), ('unreadable\n', True), ('written\n', False), ('', False)]
 )
-def test_a_boot_order_that_stays_is_reported(
+def test_a_bootloader_that_stays_is_reported(
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -154,4 +154,4 @@ def test_a_boot_order_that_stays_is_reported(
     host: Final[HostSettings] = settings.host('rpi5')
     apply_module._report_bootloader(user_connection(settings, host), host)
 
-    assert ('Raspberry Pi 5 (rpi5) keeps its boot order' in caplog.text) is is_reported
+    assert ('Raspberry Pi 5 (rpi5) keeps the settings of its bootloader' in caplog.text) is is_reported

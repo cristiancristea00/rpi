@@ -8,9 +8,9 @@
 
 set -u
 
-: "${board:?}" "${boot_order:?}" "${has_boot_order:?}" "${has_fan:?}"
-: "${has_power_button:?}" "${kernel_nights:?}" "${kernel_options:?}"
-: "${tailscale_page:?}" "${tailscale_tag:?}" "${uses_wifi:?}"
+: "${board:?}" "${boot_order:?}" "${cuts_power:?}" "${has_boot_order:?}"
+: "${has_fan:?}" "${has_power_button:?}" "${kernel_nights:?}"
+: "${kernel_options:?}" "${tailscale_page:?}" "${tailscale_tag:?}" "${uses_wifi:?}"
 # Empty if hosts.toml does not name one.
 : "${tailscale_address?}" "${wifi_address?}"
 
@@ -298,6 +298,12 @@ if [ "$board" != virtual ]; then
     esac
 
     check "The bootloader tries $drives in this order" boot_order_is_wanted
+
+    if [ "$board" = rpi5 ]; then
+        check 'The bootloader cuts the power after a shutdown' \
+            [ "$cuts_power" = yes ]
+    fi
+
     check 'Containers can be limited in memory' memory_can_be_limited
     check 'AppArmor is active' security_module_is_active apparmor
     check 'Yama is active' security_module_is_active yama
