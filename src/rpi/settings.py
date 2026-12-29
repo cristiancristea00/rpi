@@ -191,6 +191,11 @@ class HostSettings:
         return f'{self.name} ({self.board.model})'
 
     @property
+    def tailscale_tag(self) -> str:
+        """The tag by which the access rules of Tailscale know it. It comes from the key with which it joins."""
+        return f'tag:{self.name}'
+
+    @property
     def other_addresses(self) -> tuple[str, ...]:
         """The addresses besides the one that this project connects to."""
         return tuple(address for address in (self.wifi_address, self.tailscale_address) if address is not None)

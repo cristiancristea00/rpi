@@ -9,7 +9,9 @@
 set -u
 
 : "${board:?}" "${has_boot_order:?}" "${has_fan:?}" "${kernel_options:?}"
-: "${uses_wifi:?}"
+: "${tailscale_tag:?}" "${uses_wifi:?}"
+# Empty if hosts.toml does not name one.
+: "${tailscale_address?}"
 
 failures=0
 
@@ -50,8 +52,12 @@ tailscale_is_connected() {
         grep -q '"BackendState": "Running"'
 }
 
-tailscale_is_a_server() {
-    tailscale status --peers=false --json | grep -q '"tag:server"'
+tailscale_has_tag() {
+    tailscale status --peers=false --json | grep -qF "\"$tailscale_tag\""
+}
+
+tailscale_has_address() {
+    tailscale ip -4 | grep -qxF "$tailscale_address"
 }
 
 # It says "ok" and is not from more than two days ago.
@@ -90,7 +96,11 @@ check 'Docker has no warnings' docker_has_no_warnings
 check 'The time comes from an authenticated server' time_is_authenticated
 check 'The last update worked' last_update_worked
 check 'Tailscale is connected' tailscale_is_connected
-check 'Tailscale knows it as a server' tailscale_is_a_server
+check "Tailscale knows it as $tailscale_tag" tailscale_has_tag
+
+if [ -n "$tailscale_address" ]; then
+    check "Tailscale has given it $tailscale_address" tailscale_has_address
+fi
 
 containers_come_back ||
     log WARNING 'A container without a restart policy stays off after an update of Docker'

@@ -56,7 +56,7 @@ def test_only_tailscale_is_missing(configured: Installation) -> None:
 
     problems = re.findall(r'\[check\] Not true: (.+)', error.value.stdout)
 
-    assert problems == ['Tailscale is connected', 'Tailscale knows it as a server']
+    assert problems == ['Tailscale is connected', 'Tailscale knows it as tag:vm']
 
 
 def test_the_memory_is_measured(configured: Installation) -> None:

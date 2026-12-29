@@ -52,6 +52,8 @@ def check(settings: Settings, host: HostSettings, *, sudo_password: str) -> None
                 'has_boot_order': 'yes' if has_boot_order else 'no',
                 'has_fan': 'no' if host.fan is None else 'yes',
                 'kernel_options': ' '.join(kernel_options(host.board)),
+                'tailscale_address': host.tailscale_address or '',
+                'tailscale_tag': host.tailscale_tag,
                 'uses_wifi': 'yes' if host.wifi else 'no',
             },
             sudo_password=sudo_password,

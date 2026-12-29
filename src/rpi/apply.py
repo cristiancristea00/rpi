@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Runs pyinfra with this project's inventory and tasks."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from importlib import resources
-from typing import Final, final
+from typing import Final, NotRequired, ReadOnly, TypedDict, cast, final
 
+import json
 import logging
 import subprocess
 import sys
@@ -30,6 +31,14 @@ BOOTLOADER_NOTE: Final[str] = '/run/rpi-bootloader'
 @final
 class ApplyError(RpiError):
     """pyinfra could not configure every host."""
+
+
+@final
+class _TailscaleNode(TypedDict):
+    """What Tailscale says about its own machine, as far as it is used here."""
+
+    TailscaleIPs: ReadOnly[Sequence[str]]
+    Tags: NotRequired[ReadOnly[Sequence[str] | None]]
 
 
 def apply(settings: Settings, hosts: Sequence[HostSettings], *, dry_run: bool = False) -> None:
@@ -86,11 +95,43 @@ def _finish(connection: Connection, host: HostSettings) -> None:
     try:
         # The run may have created a key of a stronger type.
         record_host_keys(host, connection.run('cat /etc/ssh/ssh_host_*_key.pub\n'))
+        _report_tailscale(connection, host)
         _report_bootloader(connection, host)
         _report_restart(connection, host)
     except RemoteError:
         # The connection was lost in the meantime, or the installation has no keys.
         _LOGGER.warning('The host keys of %s were not updated', host.label)
+
+
+def _report_tailscale(connection: Connection, host: HostSettings) -> None:
+    status: Final[Mapping[str, object]] = json.loads(
+        connection.run('tailscale status --json --peers=false 2> /dev/null || true\n') or '{}'
+    )
+
+    if status.get('BackendState') != 'Running':
+        _LOGGER.warning('%s is not connected to Tailscale', host.label)
+        return
+
+    own: Final[_TailscaleNode] = cast('_TailscaleNode', status['Self'])
+    tags: Final[Sequence[str]] = own.get('Tags') or ()
+    addresses: Final[Sequence[str]] = own['TailscaleIPs']
+    _LOGGER.info(
+        '%s is in Tailscale as %s, with %s', host.label, ' and '.join(addresses), ' and '.join(tags) or 'no tag'
+    )
+
+    # Neither stops the run, because only the owner can change them, outside of the machine.
+    if host.tailscale_tag not in tags:
+        _LOGGER.warning(
+            'The access rules do not know %s, because it joined without %s; edit its tags in the admin console of '
+            'Tailscale, or let it join again with a key that has this tag',
+            *(host.label, host.tailscale_tag),
+        )
+
+    if host.tailscale_address is not None and host.tailscale_address not in addresses:
+        _LOGGER.warning(
+            '%s should have the address %s; set it in the admin console of Tailscale under "Edit machine IPv4"',
+            *(host.label, host.tailscale_address),
+        )
 
 
 def _report_bootloader(connection: Connection, host: HostSettings) -> None:

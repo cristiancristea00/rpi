@@ -3,6 +3,8 @@
 from pathlib import Path
 from typing import Final
 
+import json
+import logging
 import subprocess
 
 import pytest
@@ -63,6 +65,35 @@ def test_one_failure_does_not_keep_the_others_from_being_recorded(
 
     assert (tmp_path / 'rpi4/known_hosts').read_text() == 'rpi4 ssh-ed25519 AAAA\n'
     assert 'Host rpi5' in (tmp_path / 'ssh_config').read_text()
+
+
+@pytest.mark.parametrize(
+    ('status', 'warnings'),
+    [
+        ({'BackendState': 'Running', 'Self': {'TailscaleIPs': ['100.64.0.5', 'fd7a::5'], 'Tags': ['tag:rpi5']}}, []),
+        (
+            {'BackendState': 'Running', 'Self': {'TailscaleIPs': ['100.98.1.2', 'fd7a::5'], 'Tags': ['tag:server']}},
+            ['joined without tag:rpi5', 'should have the address 100.64.0.5'],
+        ),
+        ({'BackendState': 'Running', 'Self': {'TailscaleIPs': ['100.64.0.5']}}, ['joined without tag:rpi5']),
+        ({'BackendState': 'NeedsLogin'}, ['is not connected to Tailscale']),
+        (None, ['is not connected to Tailscale']),
+    ],
+)
+def test_a_wrong_place_in_tailscale_is_reported(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    status: dict[str, object] | None,
+    warnings: list[str],
+) -> None:
+    monkeypatch.setattr(Connection, 'run', lambda _connection, _script: '' if status is None else json.dumps(status))
+    host: Final[HostSettings] = settings.host('rpi5')
+    apply_module._report_tailscale(user_connection(settings, host), host)
+    messages: Final[list[str]] = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+
+    assert len(messages) == len(warnings)
+    assert all(warning in message for warning, message in zip(warnings, messages, strict=True))
 
 
 @pytest.mark.parametrize(
