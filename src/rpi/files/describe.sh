@@ -5,7 +5,7 @@
 #
 # Prints what the installer needs to know before it erases a drive, as
 # name=value lines. Changes nothing. The Mac sets the variable `disk` and sends
-# drive.sh along.
+# bootloader.sh and drive.sh along.
 
 set -eu -o pipefail
 
@@ -19,18 +19,6 @@ firmware_number() {
     if [ -s "$1" ]; then
         printf '%d' "0x$(hexdump -v -e '1/1 "%02x"' "$1")"
     fi
-}
-
-# The settings of the bootloader, with "|" for the ends of the lines.
-bootloader_configuration() {
-    local device
-
-    for device in /sys/bus/nvmem/devices/*; do
-        if grep -qs raspberrypi,bootloader-config \
-            "$device/of_node/compatible"; then
-            tr -d '\0' < "$device/nvmem" | tr '\n' '|'
-        fi
-    done
 }
 
 printf 'model=%s\n' "$(read_first /proc/device-tree/model)"
@@ -47,6 +35,8 @@ printf 'bootloader_built=%s\n' \
     "$(firmware_number "$chosen/bootloader/build-timestamp")"
 printf 'bootloader_capabilities=%s\n' \
     "$(firmware_number "$chosen/bootloader/capabilities")"
-printf 'bootloader_configuration=%s\n' "$(bootloader_configuration)"
+# With "|" for the ends of the lines, so that it fits on one.
+printf 'bootloader_configuration=%s\n' \
+    "$(bootloader_configuration | tr '\n' '|')"
 printf 'supply_milliamperes=%s\n' \
     "$(firmware_number "$chosen/power/max_current")"

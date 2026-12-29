@@ -109,3 +109,12 @@ def test_usb_needs_a_strong_supply(started_from_it: bool) -> None:
     assert _judge('/dev/sda', supply_milliamperes=3000, started_from_it=started_from_it) is Verdict.Impossible
     # The Raspberry Pi 4 does not measure it, and needs less.
     assert _judge('/dev/sda', Board.Pi4, supply_milliamperes=None) is Verdict.Fine
+
+
+@pytest.mark.parametrize(('board', 'disk'), [(Board.Pi4, '/dev/sda'), (Board.Pi5, '/dev/nvme0n1')])
+def test_the_recommended_image_does_not_put_the_sd_card_last(board: Board, disk: str) -> None:
+    bootloader = dataclasses.replace(_BOOTLOADER, configuration='BOOT_ORDER=0xf1\nPCIE_PROBE=1\n')
+    judgement = judge_drive(disk, board=board, bootloader=bootloader, sector_bytes=512, started_from_it=False)
+
+    assert judgement.verdict is Verdict.Impossible
+    assert 'SD Card Boot' in judgement.explanation

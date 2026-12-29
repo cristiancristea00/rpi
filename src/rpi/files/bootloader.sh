@@ -1,0 +1,19 @@
+#!/bin/sh
+# Copyright (C) 2026 Cristian Cristea
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=busybox
+#
+# Reads the bootloader, which is in a chip on the board.
+
+# The settings that the bootloader was started with, one on each line. A change
+# shows only after a restart.
+bootloader_configuration() {
+    local device
+
+    for device in /sys/bus/nvmem/devices/*; do
+        if grep -qs raspberrypi,bootloader-config \
+            "$device/of_node/compatible"; then
+            tr -d '\0' < "$device/nvmem"
+        fi
+    done
+}

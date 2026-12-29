@@ -177,7 +177,7 @@ def _known_hosts(host: HostSettings) -> Path:
 
 def _describe(installer: Connection, host: HostSettings) -> Target:
     lines: Final[list[str]] = installer.run(
-        load_script('drive.sh', 'describe.sh'), {**log_variables('describe'), 'disk': host.disk}
+        load_script('bootloader.sh', 'drive.sh', 'describe.sh'), {**log_variables('describe'), 'disk': host.disk}
     ).splitlines()
     facts: Final[frozendict[str, str]] = frozendict(
         (name, value) for name, _, value in (line.partition('=') for line in lines)

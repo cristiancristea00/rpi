@@ -6,7 +6,7 @@ The bootloader is in a chip on the board and has settings of its own. Linux sees
 installation could end with a Raspberry Pi that stays silent.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Final, final
@@ -35,11 +35,11 @@ _CURRENT_FOR_USB: Final[int] = 5000
 _SECTION: Final[re.Pattern[str]] = re.compile(r'\[(?P<name>.*)\]')
 _SETTING: Final[re.Pattern[str]] = re.compile(r'^\s*(?P<name>\w+)\s*=\s*(?P<value>\S+)')
 
-_IMAGER: Final[str] = (
-    'write an SD card in Raspberry Pi Imager with Misc utility images > Bootloader for this board > {image}, start the '
-    'Raspberry Pi from it until the green light blinks quickly, and try again'
+# This image tries every kind of drive that the board can have. The ones for USB and NVMe do too, but the SD card last.
+_IMAGER_STEPS: Final[str] = (
+    'write an SD card in Raspberry Pi Imager with Misc utility images > Bootloader for this board > SD Card Boot, '
+    'start the Raspberry Pi from it until the green light blinks quickly, and try again'
 )
-_IMAGE_NAMES: Final[frozendict[Board, str]] = frozendict({Board.Pi4: 'USB Boot', Board.Pi5: 'NVMe/USB Boot'})
 
 
 @final
@@ -97,17 +97,7 @@ class Bootloader:
 
     def setting(self, name: str) -> str | None:
         """Return the value of a setting, or None if it is not set or depends on a condition."""
-        values: Final[dict[str, str]] = {}
-        # Sections such as [gpio4=1] are for special cases. Only what comes before them or in [all] always holds.
-        section = 'all'
-
-        for line in self.configuration.splitlines():
-            if (header := _SECTION.fullmatch(line.strip())) is not None:
-                section = header['name']
-            elif section == 'all' and (setting := _SETTING.prefixmatch(line)) is not None:
-                values[setting['name']] = setting['value']
-
-        return values.get(name)
+        return _find_setting(self.configuration, name)
 
 
 def judge_drive(
@@ -192,12 +182,12 @@ def _judge_age(drive: _Drive, *, board: Board, bootloader: Bootloader, sector_by
 
     return Judgement(
         verdict=Verdict.Impossible,
-        explanation=f'the bootloader is too old for {problem}; {_imager_steps(drive, board)}',
+        explanation=f'the bootloader is too old for {problem}; {_IMAGER_STEPS}',
     )
 
 
 def _judge_order(drive: _Drive, *, board: Board, bootloader: Bootloader) -> Judgement | None:
-    order: Final[str | None] = _boot_order(board, bootloader)
+    order: Final[str | None] = _boot_order(bootloader.configuration, board)
 
     if order is None:
         return Judgement(verdict=Verdict.Unknown, explanation='the settings of the bootloader could not be read')
@@ -205,7 +195,7 @@ def _judge_order(drive: _Drive, *, board: Board, bootloader: Bootloader) -> Judg
     if drive not in order:
         return Judgement(
             verdict=Verdict.Impossible,
-            explanation=f'the bootloader never tries this kind of drive; {_imager_steps(drive, board)}',
+            explanation=f'the bootloader never tries this kind of drive; {_IMAGER_STEPS}',
         )
 
     if drive is _Drive.Nvme and bootloader.setting('PCIE_PROBE') != '1':
@@ -220,21 +210,40 @@ def _judge_order(drive: _Drive, *, board: Board, bootloader: Bootloader) -> Judg
     return None
 
 
-def _boot_order(board: Board, bootloader: Bootloader) -> str | None:
-    value: Final[str | None] = bootloader.setting('BOOT_ORDER')
+def _find_setting(configuration: str, name: str) -> str | None:
+    values: Final[list[str]] = [
+        setting['value']
+        for setting in _read_settings(configuration.splitlines())
+        if setting is not None and setting['name'] == name
+    ]
+
+    # The last one counts.
+    return values[-1] if values else None
+
+
+def _read_settings(lines: Iterable[str]) -> Iterator[re.Match[str] | None]:
+    """Yield the setting in each line, or None if the line has none or it depends on a condition."""
+    # Sections such as [gpio4=1] are for special cases. Only what comes before them or in [all] always holds.
+    section = 'all'
+
+    for line in lines:
+        if (header := _SECTION.fullmatch(line.strip())) is not None:
+            section = header['name']
+
+        yield _SETTING.prefixmatch(line) if section == 'all' else None
+
+
+def _boot_order(configuration: str, board: Board) -> str | None:
+    value: Final[str | None] = _find_setting(configuration, 'BOOT_ORDER')
 
     if value is not None:
         # From the right to the first digit that ends the search.
         return _LAST.split(value.removeprefix('0x')[::-1], maxsplit=1)[0]
 
     # The default holds only if the settings could be read and do not have it in a section for a special case.
-    is_default: Final[bool] = bool(bootloader.configuration) and 'BOOT_ORDER' not in bootloader.configuration
+    is_default: Final[bool] = bool(configuration) and 'BOOT_ORDER' not in configuration
 
     return _DEFAULT_ORDER_PI4 if is_default and board is Board.Pi4 else None
-
-
-def _imager_steps(drive: _Drive, board: Board) -> str:
-    return _IMAGER.format(image='SD Card Boot' if drive is _Drive.SdCard else _IMAGE_NAMES[board])
 
 
 def _drive_of(disk: str) -> _Drive:
