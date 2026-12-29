@@ -18,6 +18,7 @@ from rpi.installer import record_host_keys, user_connection, write_ssh_configura
 from rpi.paths import SSH_CONFIGURATION_FILE
 from rpi.quoting import shell
 from rpi.remote import Connection, RemoteError
+from rpi.resolver import SYSTEM_CONFIGURATION, USES_RESOLVER
 from rpi.settings import HostSettings, KernelNights, Settings
 from rpi.tailscale import MACHINES_PAGE, JoinedState
 
@@ -113,12 +114,23 @@ def _finish(connection: Connection, host: HostSettings) -> None:
     try:
         # The run may have created a key of a stronger type.
         record_host_keys(host, connection.run('cat /etc/ssh/ssh_host_*_key.pub\n'))
+        _report_names(connection, host)
         _report_tailscale(connection, host)
         _report_bootloader(connection, host)
         _report_restart(connection, host)
     except RemoteError:
         # The connection was lost in the meantime, or the installation has no keys.
         _LOGGER.warning('The host keys of %s were not updated', host.label)
+
+
+def _report_names(connection: Connection, host: HostSettings) -> None:
+    # Also after a run that failed, because nothing else tells that the questions are not encrypted.
+    if connection.run(shell(t'cat {SYSTEM_CONFIGURATION}\n')) != USES_RESOLVER:
+        _LOGGER.warning(
+            '%s looks names up without encryption until "rpi apply" ends without an error, because its resolver is not '
+            'in use',
+            host.label,
+        )
 
 
 def _report_tailscale(connection: Connection, host: HostSettings) -> None:

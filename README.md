@@ -106,9 +106,10 @@ update restarts the Raspberry Pi.
 Names are looked up by a resolver on each Raspberry Pi, for its containers too.
 It asks Cloudflare, then Quad9 if Cloudflare does not answer, and Google last.
 Cloudflare and Quad9 do not find names that are known for malware. The questions
-are encrypted; only those for the time servers may be in the clear, if nothing
-else works, as with a wrong date. The Raspberry Pi prefers IPv6. Containers have it too, but most
-programs in them prefer IPv4.
+are encrypted, with two exceptions: those for the time servers if nothing else
+works, as with a wrong date, and all of them from the time when `rpi apply` finds
+the resolver broken until it has repaired it. The Raspberry Pi prefers IPv6.
+Containers have it too, but most programs in them prefer IPv4.
 
 The time comes from four providers that sign it. Only while none of them can be
 reached, 2.pool.ntp.org and time.nist.gov count, which do not sign it.

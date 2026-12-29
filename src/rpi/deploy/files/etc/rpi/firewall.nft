@@ -1,7 +1,8 @@
 #!/usr/sbin/nft -f
 #
 # Who may connect to this Raspberry Pi: the home network and Tailscale, to SSH
-# and to the container ports in container-ports.nft.
+# and to the container ports in container-ports.nft. This machine may connect to
+# everything, with one exception at the end.
 #
 # Docker and Tailscale have tables of their own. A packet has to pass all of
 # them, so what is dropped here stays dropped. Never use "flush ruleset", which
@@ -50,14 +51,6 @@ table inet host {
         iifname $outside tcp dport 22 accept
     }
 
-    # The resolver asks Tailscale for the names of its machines. While Tailscale
-    # does not run, these questions would go to the internet in the clear.
-    chain output {
-        type filter hook output priority filter; policy accept;
-
-        oifname != "tailscale0" ip daddr 100.100.100.100 reject
-    }
-
     # Published container ports are forwarded, so the chain above never sees
     # them. This one runs before Docker's.
     chain forward {
@@ -79,5 +72,13 @@ table inet host {
         meta l4proto { tcp, udp } ct status dnat ct original proto-dst $container_ports jump trusted_only
         meta l4proto { tcp, udp } ct status dnat ct original proto-dst $container_ports accept
         drop
+    }
+
+    # The resolver asks Tailscale for the names of its machines. While Tailscale
+    # does not run, these questions would go to the internet in the clear.
+    chain output {
+        type filter hook output priority filter; policy accept;
+
+        oifname != "tailscale0" ip daddr 100.100.100.100 reject
     }
 }

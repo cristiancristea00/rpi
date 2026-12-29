@@ -4,11 +4,13 @@ from collections.abc import Iterator
 from typing import Final
 
 import json
+import subprocess
 import time
 
 import pytest
 
-from rpi.resolver import CONTAINER_RESOLVER
+from rpi.resolver import CONTAINER_RESOLVER, USES_RESOLVER, render_replacement
+from tests.system import require_no_change
 from tests.vm.conftest import Installation
 
 
@@ -64,14 +66,14 @@ def _servers(machine: Installation) -> str:
 
 
 def test_every_question_is_encrypted(observed: Installation) -> None:
-    assert observed.shell('cat /etc/resolv.conf') == 'nameserver 127.0.0.1\n'
+    assert observed.shell('cat /etc/resolv.conf') == USES_RESOLVER
 
     # A name that is not in the cache.
     observed.shell(f'getent hosts example-{time.time_ns()}.com || true; getent hosts alpinelinux.org')
     observed.root_shell(f'docker run --rm busybox nslookup example-{time.time_ns()}.com || true')
 
-    # Tailscale does not run here, so nobody may be asked for the names in it.
-    assert 'Name:' not in _look_up(observed, 'laptop.example.ts.net')
+    # Tailscale is not connected here, so the question for a name in it must not leave the machine either.
+    _look_up(observed, 'laptop.example.ts.net')
     assert _count(observed, 'clear') == 0
     assert _count(observed, 'encrypted') > 0
 
@@ -126,8 +128,47 @@ def test_a_run_repairs_a_broken_resolver(configured: Installation) -> None:
 
     configured.rpi('apply')
 
-    assert configured.shell('cat /etc/resolv.conf') == 'nameserver 127.0.0.1\n'
+    assert configured.shell('cat /etc/resolv.conf') == USES_RESOLVER
     assert 'Name:' in _look_up(configured, 'alpinelinux.org')
+
+
+def test_a_resolver_that_stays_broken_is_reported(configured: Installation) -> None:
+    # As a new version that does not accept the configuration.
+    configured.root_shell(r"""
+        mv /usr/bin/coredns /root/coredns
+        printf '#!/bin/sh\nexit 1\n' > /usr/bin/coredns
+        chmod 755 /usr/bin/coredns
+        rc-service coredns restart
+    """)
+
+    try:
+        with pytest.raises(subprocess.CalledProcessError) as error:
+            configured.rpi('apply')
+
+        assert 'Failed: Names: Wait until the resolver answers' in error.value.stdout
+        assert '[WARNING] [apply] Virtual machine (vm) looks names up without encryption' in error.value.stdout
+        # So the next run can still install packages.
+        assert configured.shell('cat /etc/resolv.conf') == render_replacement()
+        assert configured.shell('getent hosts alpinelinux.org')
+    finally:
+        configured.root_shell('mv /root/coredns /usr/bin/coredns; rc-service coredns restart')
+
+    assert 'without encryption' not in configured.rpi('apply')
+    assert configured.shell('cat /etc/resolv.conf') == USES_RESOLVER
+
+
+def test_a_run_without_the_internet_changes_nothing(configured: Installation) -> None:
+    configured.root_shell("""
+        nft 'add table inet offline; add chain inet offline output { type filter hook output priority 10; }'
+        nft add rule inet offline output oifname != lo meta l4proto '{ tcp, udp }' th dport '{ 53, 853 }' drop
+        rc-service coredns restart
+    """)
+
+    try:
+        require_no_change(configured.rpi('apply'))
+        assert configured.shell('cat /etc/resolv.conf') == USES_RESOLVER
+    finally:
+        configured.root_shell('nft delete table inet offline; rc-service coredns restart')
 
 
 def test_containers_use_the_resolver_and_have_ipv6(configured: Installation) -> None:

@@ -7,13 +7,27 @@ from typing import Final, NamedTuple, final
 from rpi.clock import TIME_SERVERS
 
 
-__all__ = ['CONTAINER_RESOLVER', 'HOST_RESOLVER', 'render_corefile', 'render_replacement']
+__all__ = [
+    'CONTAINER_RESOLVER',
+    'HOST_RESOLVER',
+    'REPLACEMENTS',
+    'SYSTEM_CONFIGURATION',
+    'USES_RESOLVER',
+    'render_corefile',
+    'render_replacement',
+]
 
 # Where CoreDNS answers the programs of the Raspberry Pi.
 HOST_RESOLVER: Final[str] = '127.0.0.1'
 # Where it answers containers, for which 127.0.0.1 is the container itself. No other machine can use such an address,
 # and it exists before Docker creates its networks. /etc/docker/daemon.json names it too.
 CONTAINER_RESOLVER: Final[str] = '169.254.53.53'
+
+# Which resolver the programs of the Raspberry Pi ask, and its content if that is CoreDNS.
+SYSTEM_CONFIGURATION: Final[str] = '/etc/resolv.conf'
+USES_RESOLVER: Final[str] = f'nameserver {HOST_RESOLVER}\n'
+# Those that they ask while CoreDNS does not work.
+REPLACEMENTS: Final[tuple[str, ...]] = ('1.1.1.2', '2606:4700:4700::1112', '9.9.9.9')
 
 # The resolver inside Tailscale. It knows the machines there, and nothing else as long as it may not take over.
 _TAILSCALE_RESOLVER: Final[str] = '100.100.100.100'
@@ -111,5 +125,8 @@ ts.net {{
 
 
 def render_replacement() -> str:
-    """Return `/etc/resolv.conf` for the time in which CoreDNS does not work. These servers block malware too."""
-    return ''.join(f'nameserver {address}\n' for address in ('2606:4700:4700::1112', '1.1.1.2', '9.9.9.9'))
+    """Return the content of `SYSTEM_CONFIGURATION` for the time in which CoreDNS does not work.
+
+    The questions are not encrypted then, but these servers block malware too.
+    """
+    return ''.join(f'nameserver {address}\n' for address in REPLACEMENTS)

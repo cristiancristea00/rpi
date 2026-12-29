@@ -68,6 +68,14 @@ is_outdated() {
     return 1
 }
 
+# Usage: works SERVICE, after a restart. OpenRC starts a resolver that does not
+# accept its configuration again and again, and says that it runs.
+works() {
+    [ "$1" = coredns ] || return 0
+    logged timeout 30 sh -c \
+        'until nslookup alpinelinux.org 127.0.0.1 > /dev/null 2>&1; do sleep 1; done'
+}
+
 # Usage: free_space DIRECTORY. In MB.
 free_space() {
     df -Pm "$1" | awk 'NR == 2 { print $4 }'
@@ -164,10 +172,10 @@ for entry in $services; do
     if is_outdated "$program"; then
         log INFO "Restarting $service, which uses replaced files"
 
-        if logged rc-service "$service" restart; then
+        if logged rc-service "$service" restart && works "$service"; then
             log INFO "The service $service runs with the new files"
         else
-            log ERROR "The service $service did not restart"
+            log ERROR "The service $service does not work after its restart"
             failed=1
         fi
 
