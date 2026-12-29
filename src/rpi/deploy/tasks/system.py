@@ -48,7 +48,11 @@ def configure_system(site: SiteSettings) -> None:
     request_restart('Use the new consoles and file systems', '/etc/inittab', '/etc/fstab')
     install_text('/etc/motd', '')
     files.directory(name='Create the directory for logs', path='/var/log/rpi', mode='755')
-    install_file('/usr/local/lib/rpi/log.sh')
+
+    # What the scripts share.
+    for library in ('hardware', 'log'):
+        install_file(f'/usr/local/lib/rpi/{library}.sh')
+
     install_file('/etc/periodic/weekly/fstrim', mode='755')
 
     for command in ('health', 'mem', 'ports'):

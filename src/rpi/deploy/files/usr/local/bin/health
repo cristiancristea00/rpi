@@ -7,6 +7,9 @@
 
 set -eu
 
+# shellcheck source=../lib/rpi/hardware.sh
+. /usr/local/lib/rpi/hardware.sh
+
 [ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"
 
 if ! vcgencmd version > /dev/null 2>&1; then
@@ -23,41 +26,12 @@ printf 'Temperature  %s\n' "$(firmware measure_temp | sed "s/'/ °/")"
 printf 'Processor    %s MHz\n' "$(($(firmware measure_clock arm) / 1000000))"
 printf 'Core voltage %s\n' "$(firmware measure_volts core | sed 's/V/ V/')"
 
-for device in /sys/class/hwmon/hwmon*; do
-    case $(cat "$device/name") in
-        # Only a fan with a cable for it reports how fast it really is.
-        pwmfan) revolutions=$(cat "$device/fan1_input" 2> /dev/null || true) ;;
-        # This driver reports a number that somebody made up for all fans.
-        gpio_fan) revolutions= ;;
-        *) continue ;;
-    esac
-
-    # From 0 to 255.
-    speed=$((($(cat "$device/pwm1") * 100 + 127) / 255))
-    printf 'Fan          %s %%%s\n' "$speed" "${revolutions:+, $revolutions rpm}"
-done
-
-flags=$(($(firmware get_throttled)))
-problems=
-
-# Usage: explain BIT TEXT. The firmware sets a bit while a problem lasts, and
-# the one 16 places higher until the next restart.
-explain() {
-    if [ $((flags >> $1 & 1)) -eq 1 ]; then
-        problems="$problems  now: $2\n"
-    elif [ $((flags >> ($1 + 16) & 1)) -eq 1 ]; then
-        problems="$problems  since the start: $2\n"
-    fi
-}
-
-explain 0 'the voltage is too low; use a better power supply'
-explain 1 'the processor is slowed down to a lower frequency'
-explain 2 'the processor is throttled'
-explain 3 'the temperature is at its soft limit'
+fan_state | sed 's/^/Fan          /'
+problems=$(firmware_problems "$(firmware get_throttled)")
 
 if [ -z "$problems" ]; then
     echo 'Problems     none'
 else
-    # shellcheck disable=SC2059 # The text contains line breaks.
-    printf "Problems\n$problems"
+    echo Problems
+    echo "$problems" | sed 's/^now|/  now: /; s/^earlier|/  since the start: /'
 fi
